@@ -423,6 +423,10 @@ def run_architecture_online(
             )
         raise RuntimeError(f"inference={inference!r}: no se pudo crear InferenceService")
 
+    strategy = str(architecture.get("chunking") or "recursive").lower()
+    exec_kwargs: Dict[str, Any] = {}
+    if strategy and strategy != "recursive":
+        exec_kwargs["chunking_strategy"] = strategy
     all_chunks: List[Any] = []
     for path in paths:
         chunks = use_case.execute(
@@ -430,6 +434,7 @@ def run_architecture_online(
             chunk_size=chunk_size,
             chunk_overlap=overlap,
             clean_text=True,
+            **exec_kwargs,
         )
         all_chunks.extend(chunks or [])
     ingest_s = time.perf_counter() - t_ing

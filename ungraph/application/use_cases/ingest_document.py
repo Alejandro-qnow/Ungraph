@@ -89,6 +89,7 @@ class IngestDocumentUseCase:
         chunk_size: int = 1000,
         chunk_overlap: int = 200,
         clean_text: bool = True,
+        chunking_strategy: Optional[str] = None,
         pattern: Optional[GraphPattern] = None,
         source_url: Optional[str] = None,
         retrieval_optimization: bool = False,
@@ -181,6 +182,21 @@ class IngestDocumentUseCase:
             if url:
                 for c in chunks:
                     c.metadata.setdefault("canonical_url", url)
+        elif (
+            chunking_strategy
+            and chunking_strategy.lower() != "recursive"
+            and hasattr(self.chunking_service, "smart_chunk")
+        ):
+            # Estrategia explícita (semantic / markdown_header / ...) → smart_chunk.
+            # 'recursive'/None mantienen el chunk() por defecto (backward-compatible).
+            logger.info(f"Chunking con estrategia preferida: {chunking_strategy}")
+            chunks, _ = self.chunking_service.smart_chunk(
+                document,
+                preferred_strategy=chunking_strategy.lower(),
+                evaluate_all=False,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+            )
         else:
             chunks = self.chunking_service.chunk(
                 document,
