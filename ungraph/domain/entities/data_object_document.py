@@ -28,7 +28,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-SCHEMA_VERSION = "data_object/v1"
+SCHEMA_VERSION = "data_object/v2"
 _BLOCK_SEP = "\n\n"
 
 
@@ -108,6 +108,93 @@ class Table:
     markdown: str = ""
 
 
+# --- v2: capas derivadas (formato de intercambio extensible) ---------------
+# El Data Object deja de ser solo pre-grafo: puede transportar embeddings,
+# entidades/relaciones detectadas y quality, ancladas a spans de char sobre
+# ``canonical_text()``. Todo es opcional y aditivo → un archivo v1 sigue
+# cargando (los mapas quedan vacíos).
+
+
+@dataclass
+class EmbeddingRecord:
+    """Vector de un chunk, anclado por char span (estable al recargar)."""
+
+    char_start: int
+    char_end: int
+    vector: List[float]
+    dims: int
+    order: Optional[int] = None
+    page: Optional[int] = None
+
+
+@dataclass
+class EmbeddingSet:
+    """
+    Embeddings de un documento para una firma ``(model, strategy, chunk_size)``.
+
+    Cachear por firma evita recomputar al recrear el grafo tras un wipe.
+    """
+
+    model: str
+    strategy: str
+    chunk_size: Optional[int] = None
+    chunk_overlap: Optional[int] = None
+    encoder_info: str = ""
+    created_at: str = ""
+    records: List[EmbeddingRecord] = field(default_factory=list)
+
+    def signature(self) -> str:
+        return embeddings_signature(self.model, self.strategy, self.chunk_size)
+
+
+@dataclass
+class DetectedEntity:
+    """Entidad detectada por una familia de inferencia (``Entidades_Detectadas``)."""
+
+    name: str
+    type: str = ""
+    ontology_class_uri: Optional[str] = None
+    char_start: Optional[int] = None
+    char_end: Optional[int] = None
+    confidence: Optional[float] = None
+
+
+@dataclass
+class InferredRelation:
+    """Tripleta S-P-O entre entidades, con provenance a span de char."""
+
+    subject: str
+    predicate: str
+    object: str
+    confidence: Optional[float] = None
+    provenance_char_start: Optional[int] = None
+    provenance_char_end: Optional[int] = None
+
+
+@dataclass
+class InferenceSet:
+    """
+    Capa Transform/Inference para una ``family`` (ner|pattern|llm).
+
+    Persistirla permite recrear Facts/Entities/Relations sin re-inferir
+    (evita el coste de la API para ``llm``).
+    """
+
+    family: str
+    entities: List[DetectedEntity] = field(default_factory=list)
+    relations: List[InferredRelation] = field(default_factory=list)
+    facts: List[Dict[str, Any]] = field(default_factory=list)
+    params: Dict[str, Any] = field(default_factory=dict)
+    created_at: str = ""
+
+
+def embeddings_signature(
+    model: str, strategy: str, chunk_size: Optional[int]
+) -> str:
+    """Firma canónica de un ``EmbeddingSet``: ``model|strategy|chunk_size``."""
+    return f"{model}|{strategy}|{chunk_size if chunk_size is not None else '-'}"
+
+
 @dataclass
 class DataObjectDocument:
     """Contrato raíz. Agnóstico del extractor; serializable a JSON para staging."""
@@ -125,6 +212,66 @@ class DataObjectDocument:
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: str = ""
     schema_version: str = SCHEMA_VERSION
+
+    # --- v2: capas derivadas + extensibilidad ---
+    embeddings: List[EmbeddingSet] = field(default_factory=list)
+    inference: List[InferenceSet] = field(default_factory=list)
+    quality: Dict[str, Any] = field(default_factory=dict)
+    # Bolsa abierta para secciones arbitrarias (formato de intercambio):
+    # p.ej. dod.put_extension("Entidades_Detectadas", [...]).
+    extensions: Dict[str, Any] = field(default_factory=dict)
+
+    # --- v2: acceso a capas derivadas ---
+    def add_embeddings(self, emb: EmbeddingSet, *, replace: bool = True) -> "DataObjectDocument":
+        """Agrega/reemplaza el ``EmbeddingSet`` para su firma."""
+        if replace:
+            self.embeddings = [e for e in self.embeddings if e.signature() != emb.signature()]
+        self.embeddings.append(emb)
+        return self
+
+    def get_embeddings(
+        self, *, model: str, strategy: str, chunk_size: Optional[int] = None
+    ) -> Optional[EmbeddingSet]:
+        """Devuelve el ``EmbeddingSet`` que matchea la firma, o ``None``."""
+        sig = embeddings_signature(model, strategy, chunk_size)
+        for e in self.embeddings:
+            if e.signature() == sig:
+                return e
+        return None
+
+    def add_inference(self, inf: InferenceSet, *, replace: bool = True) -> "DataObjectDocument":
+        """Agrega/reemplaza la ``InferenceSet`` de una familia."""
+        fam = (inf.family or "").lower()
+        if replace:
+            self.inference = [i for i in self.inference if (i.family or "").lower() != fam]
+        self.inference.append(inf)
+        return self
+
+    def get_inference(self, family: str) -> Optional[InferenceSet]:
+        """Devuelve la ``InferenceSet`` de ``family``, o ``None``."""
+        fam = (family or "").lower()
+        for i in self.inference:
+            if (i.family or "").lower() == fam:
+                return i
+        return None
+
+    def set_quality(self, quality: Dict[str, Any]) -> "DataObjectDocument":
+        self.quality = dict(quality or {})
+        return self
+
+    # --- v2: extensibilidad genérica (formato de intercambio) ---
+    def put_extension(self, name: str, value: Any) -> "DataObjectDocument":
+        """Agrega una sección arbitraria bajo ``name`` (p.ej. 'Entidades_Detectadas')."""
+        if not name:
+            raise ValueError("extension name cannot be empty")
+        self.extensions[name] = value
+        return self
+
+    def get_extension(self, name: str, default: Any = None) -> Any:
+        return self.extensions.get(name, default)
+
+    def has_extension(self, name: str) -> bool:
+        return name in self.extensions
 
     # --- acceso / re-chunking ---
     def ordered_blocks(self) -> List[Block]:
@@ -214,6 +361,61 @@ class DataObjectDocument:
             metadata=dict(data.get("metadata") or {}),
             created_at=str(data.get("created_at") or ""),
             schema_version=str(data.get("schema_version") or SCHEMA_VERSION),
+            embeddings=[
+                EmbeddingSet(
+                    model=str(e.get("model") or ""),
+                    strategy=str(e.get("strategy") or ""),
+                    chunk_size=e.get("chunk_size"),
+                    chunk_overlap=e.get("chunk_overlap"),
+                    encoder_info=str(e.get("encoder_info") or ""),
+                    created_at=str(e.get("created_at") or ""),
+                    records=[
+                        EmbeddingRecord(
+                            char_start=int(r.get("char_start") or 0),
+                            char_end=int(r.get("char_end") or 0),
+                            vector=list(r.get("vector") or []),
+                            dims=int(r.get("dims") or 0),
+                            order=r.get("order"),
+                            page=r.get("page"),
+                        )
+                        for r in (e.get("records") or [])
+                    ],
+                )
+                for e in (data.get("embeddings") or [])
+            ],
+            inference=[
+                InferenceSet(
+                    family=str(i.get("family") or ""),
+                    entities=[
+                        DetectedEntity(
+                            name=str(en.get("name") or ""),
+                            type=str(en.get("type") or ""),
+                            ontology_class_uri=en.get("ontology_class_uri"),
+                            char_start=en.get("char_start"),
+                            char_end=en.get("char_end"),
+                            confidence=en.get("confidence"),
+                        )
+                        for en in (i.get("entities") or [])
+                    ],
+                    relations=[
+                        InferredRelation(
+                            subject=str(rel.get("subject") or ""),
+                            predicate=str(rel.get("predicate") or ""),
+                            object=str(rel.get("object") or ""),
+                            confidence=rel.get("confidence"),
+                            provenance_char_start=rel.get("provenance_char_start"),
+                            provenance_char_end=rel.get("provenance_char_end"),
+                        )
+                        for rel in (i.get("relations") or [])
+                    ],
+                    facts=list(i.get("facts") or []),
+                    params=dict(i.get("params") or {}),
+                    created_at=str(i.get("created_at") or ""),
+                )
+                for i in (data.get("inference") or [])
+            ],
+            quality=dict(data.get("quality") or {}),
+            extensions=dict(data.get("extensions") or {}),
         )
 
     @classmethod
