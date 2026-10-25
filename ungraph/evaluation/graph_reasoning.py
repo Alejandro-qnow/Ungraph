@@ -35,16 +35,18 @@ def shortest_path_between_entities(
         ``None`` si no hay camino en <= max_hops, o
         ``{'path_length', 'nodes': [...], 'relationships': [...]}``.
     """
-    curation_filter = (
-        "WHERE ALL(r IN relationships(p) WHERE r.curation_state = 'Curated')"
-        if only_curated
-        else ""
-    )
+    # Match case-insensitive: la extracción LLM normaliza nombres a Title Case
+    # ("Kernel", "Feature Map") mientras que gold/llamadas externas suelen venir en
+    # minúsculas ("kernel") -- un match exacto fallaría por casing, no porque falte
+    # el camino. Confirmado empíricamente (corpus_a, 2026-10-26): las 4
+    # entidades de gold existían en el grafo, solo con casing distinto.
+    extra_filter = "AND ALL(r IN relationships(p) WHERE r.curation_state = 'Curated')" if only_curated else ""
     query = f"""
     MATCH p = shortestPath(
-        (a:Entity {{name: $source_name}})-[*..{int(max_hops)}]-(b:Entity {{name: $target_name}})
+        (a:Entity)-[*..{int(max_hops)}]-(b:Entity)
     )
-    {curation_filter}
+    WHERE toLower(a.name) = toLower($source_name) AND toLower(b.name) = toLower($target_name)
+    {extra_filter}
     RETURN
         length(p) AS path_length,
         [n IN nodes(p) | n.name] AS node_names,
