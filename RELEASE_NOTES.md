@@ -4,6 +4,31 @@
 
 ---
 
+## 🧪 Sin versión asignada (rama `feature/infer-harness-agentic`, 2026-10-26)
+
+Trabajo experimental, **no incluido en ningún release publicado** (el paquete
+instalado sigue siendo v0.1.5 — ver `CHANGELOG_v0.1.5.md`). Decisión de alcance
+pendiente: ¿entra en un futuro v0.1.x como "experimental" (mismo patrón que
+`LLMInferenceService` abajo) o se reserva para v0.2.0? No se decide en esta nota;
+se deja constancia de qué existe y bajo qué flag, para que esa decisión se tome
+con información completa.
+
+- **Harness propose→critique→verify cableado en `mine_knowledge`**
+  (`inference_critique_enabled`, default `False` — sin cambios de comportamiento
+  si no se activa). Usa `ungraph.reasoning.agentic` (ya existía, solo no estaba
+  conectado al pipeline real). Ver `docs/concepts/inference-slot.md`.
+- **2 tools MCP de auto-evaluación**: `curation_drift`, `evaluate_extraction`.
+- **`discover_knowledge`/`reason_over_graph`** (descubrimiento de conocimiento +
+  razonamiento multi-hop) — requieren `openai_api_key`; definición estricta de
+  "conocimiento nuevo" en `docs/concepts/knowledge-discovery.md`. Validado solo
+  contra el corpus seed (`kg_survey.md`); el Open Claim `H_discovery_not_noise`
+  sigue sin suficiente evidencia para falsearse.
+- Auditoría completa de `docs/experiment/PLAN_MAESTRO.md` (36/36 ítems `[x]`
+  confirmados contra código real) y limpieza de código muerto (4 archivos sin
+  uso real en todo el repo, confirmado con grep + git log + confirmación humana).
+
+---
+
 ## 📦 Release v0.1.0 - Estado Actual
 
 ### ✅ Completado
