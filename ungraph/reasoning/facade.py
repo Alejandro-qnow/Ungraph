@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from ungraph.core.configuration import get_settings
 
@@ -149,63 +149,23 @@ def evaluate_chunk_extraction(
     return result
 
 
-def discover_knowledge(
-    database: Optional[str] = None,
-    *,
-    min_common_neighbors: int = 2,
-    limit: int = 20,
-) -> Dict[str, Any]:
-    """Genera y critica hipótesis de descubrimiento (conocimiento NO visto).
+def _build_discovery_verifier(settings: Any):
+    """Harness de crítica compartido por cualquier mecanismo de descubrimiento.
 
-    Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta.
-    Candidatos = pares de :Entity sin arista directa que comparten >= N vecinos
-    comunes (regla estructural auditable, 100% determinista). Cada candidato pasa
-    por el harness propose->critique->verify (``ungraph.reasoning.agentic``) con un
-    crítico LLM **obligatorio** (a diferencia de ``mine_knowledge``, aquí no hay
-    señal de co-ocurrencia textual posible por construcción -- sin LLM no hay vara
-    real que aplicar). Se persisten ambos resultados (Curated/Invalid) con
-    ``extraction_method="discovery_structural"`` para trazabilidad completa.
-
-    Returns:
-        ``{'available', 'candidates_generated', 'curated', 'invalid', 'reason'?}``.
-        ``available=False`` si no hay ``openai_api_key`` configurada.
+    Sin cooccurrence/ontología (no aplican a candidatos cross-chunk por
+    construcción); domina el juicio de faithfulness del crítico LLM. Forzado
+    independientemente de ``inference_critique_enabled`` (ese flag solo gobierna
+    ``mine_knowledge``) -- descubrir siempre exige la vara más alta.
     """
-    from uuid import uuid4
-
     from ungraph.application.dependencies import _chat_openai_for_llm_inference
-    from ungraph.domain.entities.relation import Relation
-    from ungraph.evaluation.cognitive_eval import CandidateFact, EvidenceIndex
-    from ungraph.evaluation.knowledge_discovery import (
-        find_common_neighbor_candidates,
-        mentions_text_for_entity,
-    )
-    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
-        Neo4jChunkRepository,
-    )
     from ungraph.reasoning.agentic import (
         SignalWeights,
         make_llm_fact_critic,
         make_structural_verifier,
     )
-    from ungraph.utils.graph_operations import graph_session
 
-    settings = get_settings()
-    if not getattr(settings, "openai_api_key", None):
-        return {
-            "available": False,
-            "reason": (
-                "discover_knowledge requiere openai_api_key: sin crítico LLM no hay "
-                "co-ocurrencia textual posible para estos candidatos (por "
-                "construcción), así que no hay vara real que aplicar."
-            ),
-        }
-
-    db = _resolve_database(database)
-    # Harness de crítica forzado (independiente de inference_critique_enabled, que
-    # solo gobierna mine_knowledge): sin cooccurrence/ontología (no aplican a
-    # candidatos cross-chunk), domina el juicio de faithfulness del crítico LLM.
     critic = make_llm_fact_critic(_chat_openai_for_llm_inference(settings))
-    verifier = make_structural_verifier(
+    return make_structural_verifier(
         ontology=None,
         llm_critic=critic,
         accept_threshold=0.5,
@@ -214,19 +174,43 @@ def discover_knowledge(
         ),
     )
 
+
+def _critique_and_persist_pairs(
+    pairs: List[Dict[str, Any]],
+    *,
+    database: str,
+    verifier: Any,
+    extraction_method: str,
+    decision_log_prefix: str,
+) -> Dict[str, Any]:
+    """Critica y persiste una lista de candidatos ``{source_name, target_name, ...}``.
+
+    Compartido por ``discover_knowledge`` (candidatos por regla estructural) y
+    ``critique_candidate_links`` (candidatos propuestos por un agente externo) --
+    **mismo harness, misma persistencia, mismo contrato de salida** para que ambos
+    mecanismos sean comparables bajo la misma Y (ver docs/concepts/knowledge-discovery.md).
+    """
+    from uuid import uuid4
+
+    from ungraph.domain.entities.relation import Relation
+    from ungraph.evaluation.cognitive_eval import CandidateFact, EvidenceIndex
+    from ungraph.evaluation.knowledge_discovery import mentions_text_for_entity
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
+    from ungraph.utils.graph_operations import graph_session
+
     driver = graph_session()
     try:
-        candidates = find_common_neighbor_candidates(
-            driver, database=db, min_common_neighbors=min_common_neighbors, limit=limit
-        )
         relations: list = []
-        for cand in candidates:
+        for cand in pairs:
             src, tgt = cand["source_name"], cand["target_name"]
-            a_text = mentions_text_for_entity(driver, database=db, entity_name=src)
-            b_text = mentions_text_for_entity(driver, database=db, entity_name=tgt)
+            a_text = mentions_text_for_entity(driver, database=database, entity_name=src)
+            b_text = mentions_text_for_entity(driver, database=database, entity_name=tgt)
             evidence = EvidenceIndex.from_text(f"{a_text}\n{b_text}")
             candidate_fact = CandidateFact(subject=src, object=tgt, predicate_hint="DISCOVERED_LINK")
             outcome = verifier(candidate_fact, evidence)
+            tag = cand.get("tag", "")
             relations.append(
                 Relation(
                     id=f"discovery_{uuid4().hex[:8]}",
@@ -234,15 +218,15 @@ def discover_knowledge(
                     target_entity_id=f"entity_{tgt}",
                     relation_type="DISCOVERED_LINK",
                     confidence=outcome.score,
-                    provenance_ref="structural:common_neighbors",
-                    extraction_method="discovery_structural",
-                    decision_log_id=f"common_neighbors:{cand['common_neighbors']}",
+                    provenance_ref=f"{extraction_method}:{tag}" if tag else extraction_method,
+                    extraction_method=extraction_method,
+                    decision_log_id=f"{decision_log_prefix}:{tag}" if tag else decision_log_prefix,
                     source_entity_name=src,
                     target_entity_name=tgt,
                     curation_state=outcome.decision,
                 )
             )
-        repo = Neo4jChunkRepository(database=db)
+        repo = Neo4jChunkRepository(database=database)
         try:
             if relations:
                 repo.save_relations(relations)
@@ -259,10 +243,136 @@ def discover_knowledge(
     invalid = sum(1 for r in relations if r.curation_state == "Invalid")
     return {
         "available": True,
-        "candidates_generated": len(candidates),
+        "candidates_generated": len(pairs),
         "curated": curated,
         "invalid": invalid,
+        "details": [
+            {
+                "source": r.source_entity_name,
+                "target": r.target_entity_name,
+                "curation_state": r.curation_state,
+                "confidence": r.confidence,
+            }
+            for r in relations
+        ],
     }
+
+
+def discover_knowledge(
+    database: Optional[str] = None,
+    *,
+    min_common_neighbors: int = 2,
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """Genera y critica hipótesis de descubrimiento (conocimiento NO visto).
+
+    Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta.
+    Candidatos = pares de :Entity sin arista directa que comparten >= N vecinos
+    comunes (regla estructural auditable, 100% determinista) -- familia
+    ``discovery_structural``. Cada candidato pasa por el harness
+    propose->critique->verify (``ungraph.reasoning.agentic``) con un crítico LLM
+    **obligatorio** (a diferencia de ``mine_knowledge``, aquí no hay señal de
+    co-ocurrencia textual posible por construcción -- sin LLM no hay vara real
+    que aplicar). Se persisten ambos resultados (Curated/Invalid) con
+    ``extraction_method="discovery_structural"`` para trazabilidad completa.
+
+    Returns:
+        ``{'available', 'candidates_generated', 'curated', 'invalid', 'reason'?}``.
+        ``available=False`` si no hay ``openai_api_key`` configurada.
+    """
+    from ungraph.evaluation.knowledge_discovery import find_common_neighbor_candidates
+    from ungraph.utils.graph_operations import graph_session
+
+    settings = get_settings()
+    if not getattr(settings, "openai_api_key", None):
+        return {
+            "available": False,
+            "reason": (
+                "discover_knowledge requiere openai_api_key: sin crítico LLM no hay "
+                "co-ocurrencia textual posible para estos candidatos (por "
+                "construcción), así que no hay vara real que aplicar."
+            ),
+        }
+
+    db = _resolve_database(database)
+    verifier = _build_discovery_verifier(settings)
+
+    driver = graph_session()
+    try:
+        candidates = find_common_neighbor_candidates(
+            driver, database=db, min_common_neighbors=min_common_neighbors, limit=limit
+        )
+    finally:
+        try:
+            driver.close()
+        except Exception:
+            pass
+
+    pairs = [
+        {
+            "source_name": c["source_name"],
+            "target_name": c["target_name"],
+            "tag": f"common_neighbors={c['common_neighbors']}",
+        }
+        for c in candidates
+    ]
+    result = _critique_and_persist_pairs(
+        pairs,
+        database=db,
+        verifier=verifier,
+        extraction_method="discovery_structural",
+        decision_log_prefix="common_neighbors",
+    )
+    result.pop("details", None)  # discover_knowledge no expone detalle (ver tool MCP para eso)
+    return result
+
+
+def critique_candidate_links(
+    pairs: List[Dict[str, str]],
+    database: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Critica pares propuestos por un agente externo (familia ``discovery_agentic``).
+
+    Mismo harness y la misma persistencia que ``discover_knowledge`` -- la
+    diferencia es el **origen** del candidato: aquí lo propone un agente (p. ej.
+    Claude vía MCP, explorando el grafo/documentos con su propio criterio) en vez
+    de una regla estructural fija. Permite comparar, bajo la misma Y
+    (``curation_drift`` filtrado por ``extraction_method``), si un mecanismo
+    agéntico encuentra candidatos D3+ que el mecanismo estructural no alcanza
+    (ver docs/concepts/knowledge-discovery.md).
+
+    Args:
+        pairs: ``[{"source": str, "target": str, "rationale"?: str}, ...]`` --
+            ``rationale`` (opcional) es la justificación del agente, se guarda en
+            ``decision_log_id`` para trazabilidad (truncada a 80 caracteres).
+
+    Returns:
+        ``{'available', 'candidates_generated', 'curated', 'invalid', 'details'}``.
+    """
+    settings = get_settings()
+    if not getattr(settings, "openai_api_key", None):
+        return {
+            "available": False,
+            "reason": "critique_candidate_links requiere openai_api_key (mismo motivo que discover_knowledge).",
+        }
+
+    db = _resolve_database(database)
+    verifier = _build_discovery_verifier(settings)
+    cand_pairs = [
+        {
+            "source_name": p["source"],
+            "target_name": p["target"],
+            "tag": (p.get("rationale") or "")[:80],
+        }
+        for p in pairs
+    ]
+    return _critique_and_persist_pairs(
+        cand_pairs,
+        database=db,
+        verifier=verifier,
+        extraction_method="discovery_agentic",
+        decision_log_prefix="agentic_mcp",
+    )
 
 
 def reason_over_graph(

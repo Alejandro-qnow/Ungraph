@@ -63,6 +63,7 @@ __all__ = [
     "evaluate_chunk_extraction",
     "discover_knowledge",
     "reason_over_graph",
+    "critique_candidate_links",
 
     # Clases para uso avanzado
     "IngestDocumentUseCase",
@@ -853,6 +854,16 @@ def reason_over_graph(
         max_hops=max_hops,
         only_curated=only_curated,
     )
+
+
+def critique_candidate_links(
+    pairs: List[Dict[str, str]],
+    database: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Critica pares de entidades propuestos por un agente externo. Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import critique_candidate_links as _critique_candidate_links
+
+    return _critique_candidate_links(pairs, database=database)
 
 
 def validate_topology(

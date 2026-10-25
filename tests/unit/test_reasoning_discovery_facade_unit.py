@@ -99,6 +99,67 @@ def test_reason_over_graph_not_found():
     assert result == {"found": False, "source_entity": "Alpha", "target_entity": "Zeta"}
 
 
+def test_critique_candidate_links_is_exported():
+    assert callable(reasoning.critique_candidate_links)
+    assert "critique_candidate_links" in reasoning.__all__
+    assert callable(ungraph.critique_candidate_links)
+    assert "critique_candidate_links" in ungraph.__all__
+
+
+def test_critique_candidate_links_unavailable_without_openai_key():
+    fake_settings = MagicMock()
+    fake_settings.openai_api_key = None
+    with patch("ungraph.reasoning.facade.get_settings", return_value=fake_settings):
+        result = reasoning.critique_candidate_links([{"source": "Alpha", "target": "Beta"}])
+    assert result["available"] is False
+
+
+def test_critique_candidate_links_tags_as_agentic_distinct_from_structural():
+    """Mismo harness que discover_knowledge, pero extraction_method distinto --
+    la familia 'agentic' debe quedar trazablemente separada de 'structural'."""
+    fake_settings = MagicMock()
+    fake_settings.openai_api_key = "sk-test"
+    fake_repo = MagicMock()
+
+    from ungraph.reasoning.agentic import FactJudgment
+
+    def fake_make_llm_fact_critic(llm):
+        def _critic(candidate, passages):
+            return FactJudgment(supported=True, confidence=0.9, rationale="agentic test")
+
+        return _critic
+
+    with (
+        patch("ungraph.reasoning.facade.get_settings", return_value=fake_settings),
+        patch(
+            "ungraph.application.dependencies._chat_openai_for_llm_inference",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "ungraph.reasoning.agentic.make_llm_fact_critic",
+            side_effect=fake_make_llm_fact_critic,
+        ),
+        patch("ungraph.utils.graph_operations.graph_session", return_value=MagicMock()),
+        patch(
+            "ungraph.evaluation.knowledge_discovery.mentions_text_for_entity",
+            return_value="texto de contexto",
+        ),
+        patch(
+            "ungraph.infrastructure.repositories.neo4j_chunk_repository.Neo4jChunkRepository",
+            return_value=fake_repo,
+        ),
+    ):
+        result = reasoning.critique_candidate_links(
+            [{"source": "Quantum Feature Space", "target": "Kernel", "rationale": "kernel/feature-space overlap"}]
+        )
+
+    assert result["available"] is True
+    assert result["curated"] == 1
+    saved = fake_repo.save_relations.call_args[0][0]
+    assert saved[0].extraction_method == "discovery_agentic"
+    assert "agentic_mcp" in saved[0].decision_log_id
+
+
 def test_reason_over_graph_found():
     fake_driver = MagicMock()
     with (
