@@ -83,6 +83,15 @@ mcp = [
     "mcp>=1.2.0",
 ]
 
+# Servidor MCP semántico de Ungraph (ingest/search/mine_knowledge/infer...): mcp_servers/ungraph_mcp/ungraph_mcp_server.py
+# Fusionado desde el repo Ungraph-MCP el 2026-10-24; ya no depende de "ungraph" como paquete externo.
+ungraph-mcp = [
+    "fastmcp>=2.14.2",
+    "langchain-mcp-adapters>=0.2.1",
+    "langgraph>=1.0.5",
+    "neo4j>=5.28.2",
+]
+
 # Crawl HTTP → HTML en disco para ingesta (httpx)
 crawl = [
     "httpx>=0.27.0",
