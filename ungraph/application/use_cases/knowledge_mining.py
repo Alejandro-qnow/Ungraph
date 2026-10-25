@@ -10,6 +10,7 @@ from ungraph.domain.repositories.chunk_repository import ChunkRepository
 from ungraph.domain.services.index_service import IndexService
 from ungraph.domain.services.inference_service import InferenceService
 from ungraph.evaluation.cognitive_eval import CandidateFact, EvidenceIndex, Verifier
+from ungraph.domain.value_objects.relation_types import STRUCTURAL_RELATION_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -118,18 +119,27 @@ class KnowledgeMiningUseCase:
         )
 
     def _critique_relations(self, rels: list, chunk_text: str) -> tuple[int, int]:
-        """Somete cada ``Relation`` al harness propose->critique->verify.
+        """Somete cada ``Relation`` **semántica** al harness propose->critique->verify.
 
         Setea ``rel.curation_state`` in-place (Curated/Invalid) antes de persistir;
         ``save_relations`` ya respeta ese estado y no lo degrada. La evidencia es el
         propio texto del chunk de origen de las relaciones.
+
+        Relaciones con ``relation_type`` en ``STRUCTURAL_RELATION_TYPES`` (p. ej.
+        ``CO_OCCURS_WITH``, emitida por ``ner``/``pattern``) se saltan: no son una
+        afirmación verificable, solo proximidad textual -- criticarlas con un juicio
+        de faithfulness es un error de categoría (confirmado empíricamente: 100% de
+        rechazo en una corrida real contra ``kg_survey.md``). Quedan en "Extracted".
         """
+        semantic_rels = [r for r in rels if r.relation_type not in STRUCTURAL_RELATION_TYPES]
+        if not semantic_rels:
+            return 0, 0
         evidence = EvidenceIndex.from_text(
             chunk_text, window_sentences=self._evidence_window_sentences
         )
         curated = 0
         invalid = 0
-        for rel in rels:
+        for rel in semantic_rels:
             candidate = CandidateFact(
                 subject=rel.source_entity_name or "",
                 object=rel.target_entity_name or "",

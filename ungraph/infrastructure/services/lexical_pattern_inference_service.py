@@ -17,6 +17,7 @@ from ungraph.domain.entities.entity import Entity
 from ungraph.domain.entities.fact import Fact
 from ungraph.domain.entities.relation import Relation
 from ungraph.domain.services.inference_service import InferenceService
+from ungraph.domain.value_objects.relation_types import CO_OCCURS_WITH_RELATION_TYPE
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +151,7 @@ class LexicalPatternInferenceService(InferenceService):
                         id=f"rel_{uuid.uuid4().hex[:8]}",
                         source_entity_id=src.id,
                         target_entity_id=tgt.id,
-                        relation_type="CO_OCCURS_WITH",
+                        relation_type=CO_OCCURS_WITH_RELATION_TYPE,
                         confidence=0.55,
                         provenance_ref=chunk.id,
                         extraction_method=EXTRACTION_METHOD,

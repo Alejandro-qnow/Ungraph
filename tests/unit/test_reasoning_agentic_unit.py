@@ -134,6 +134,23 @@ def test_make_llm_fact_critic_parses_json():
     assert llm.calls == 1
 
 
+def test_make_llm_fact_critic_accepts_plain_callable_not_just_langchain():
+    """Agnosticismo: cualquier sistema agentico puede envolver su propio motor en un
+    Callable[[str], str] (SDK crudo de OpenAI/Anthropic, agente propio, etc.) sin
+    adoptar la convencion .invoke() de LangChain."""
+    calls = []
+
+    def fake_agentic_system(prompt: str) -> str:
+        calls.append(prompt)
+        return '{"supported": true, "confidence": 0.95, "rationale": "respaldado"}'
+
+    critic = make_llm_fact_critic(fake_agentic_system)
+    j = critic(CandidateFact("Alice Chen", "Acme Robotics", "WORKS_FOR"), ["ctx"])
+    assert isinstance(j, FactJudgment)
+    assert j.supported is True and j.confidence == pytest.approx(0.95)
+    assert len(calls) == 1
+
+
 def test_llm_signal_appears_in_report():
     ev = _ev()
     critic = lambda c, passages: FactJudgment(supported=True, confidence=0.8)
