@@ -60,6 +60,8 @@ __all__ = [
     "validate_topology",
     "curation_drift",
     "evaluate_chunk_extraction",
+    "discover_knowledge",
+    "reason_over_graph",
 
     # Clases para uso avanzado
     "IngestDocumentUseCase",
@@ -764,6 +766,40 @@ def evaluate_chunk_extraction(
         database=database,
         inference_language=inference_language,
         relevancy_threshold=relevancy_threshold,
+    )
+
+
+def discover_knowledge(
+    database: Optional[str] = None,
+    *,
+    min_common_neighbors: int = 2,
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """Hipótesis de descubrimiento (conocimiento NO visto), críticas y persistidas. Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import discover_knowledge as _discover_knowledge
+
+    return _discover_knowledge(
+        database=database, min_common_neighbors=min_common_neighbors, limit=limit
+    )
+
+
+def reason_over_graph(
+    source_entity: str,
+    target_entity: str,
+    database: Optional[str] = None,
+    *,
+    max_hops: int = 3,
+    only_curated: bool = False,
+) -> Dict[str, Any]:
+    """Camino explicable entre dos entidades (lectura). Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import reason_over_graph as _reason_over_graph
+
+    return _reason_over_graph(
+        source_entity,
+        target_entity,
+        database=database,
+        max_hops=max_hops,
+        only_curated=only_curated,
     )
 
 

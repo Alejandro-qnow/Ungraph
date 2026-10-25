@@ -21,21 +21,25 @@ un agente (p. ej. Claude vía MCP) o, en el futuro, un grafo LangGraph interno.
 from ungraph.reasoning.facade import (
     consolidate_entities,
     curation_drift,
+    discover_knowledge,
     evaluate_chunk_extraction,
     graph_stats,
     infer_over_document,
     ingest_tabular,
     mine_knowledge,
+    reason_over_graph,
     validate_topology,
 )
 
 __all__ = [
     "consolidate_entities",
     "curation_drift",
+    "discover_knowledge",
     "evaluate_chunk_extraction",
     "graph_stats",
     "infer_over_document",
     "ingest_tabular",
     "mine_knowledge",
+    "reason_over_graph",
     "validate_topology",
 ]

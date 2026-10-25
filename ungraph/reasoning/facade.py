@@ -149,6 +149,160 @@ def evaluate_chunk_extraction(
     return result
 
 
+def discover_knowledge(
+    database: Optional[str] = None,
+    *,
+    min_common_neighbors: int = 2,
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """Genera y critica hipótesis de descubrimiento (conocimiento NO visto).
+
+    Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta.
+    Candidatos = pares de :Entity sin arista directa que comparten >= N vecinos
+    comunes (regla estructural auditable, 100% determinista). Cada candidato pasa
+    por el harness propose->critique->verify (``ungraph.reasoning.agentic``) con un
+    crítico LLM **obligatorio** (a diferencia de ``mine_knowledge``, aquí no hay
+    señal de co-ocurrencia textual posible por construcción -- sin LLM no hay vara
+    real que aplicar). Se persisten ambos resultados (Curated/Invalid) con
+    ``extraction_method="discovery_structural"`` para trazabilidad completa.
+
+    Returns:
+        ``{'available', 'candidates_generated', 'curated', 'invalid', 'reason'?}``.
+        ``available=False`` si no hay ``openai_api_key`` configurada.
+    """
+    from uuid import uuid4
+
+    from ungraph.application.dependencies import _chat_openai_for_llm_inference
+    from ungraph.domain.entities.relation import Relation
+    from ungraph.evaluation.cognitive_eval import CandidateFact, EvidenceIndex
+    from ungraph.evaluation.knowledge_discovery import (
+        find_common_neighbor_candidates,
+        mentions_text_for_entity,
+    )
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
+    from ungraph.reasoning.agentic import (
+        SignalWeights,
+        make_llm_fact_critic,
+        make_structural_verifier,
+    )
+    from ungraph.utils.graph_operations import graph_session
+
+    settings = get_settings()
+    if not getattr(settings, "openai_api_key", None):
+        return {
+            "available": False,
+            "reason": (
+                "discover_knowledge requiere openai_api_key: sin crítico LLM no hay "
+                "co-ocurrencia textual posible para estos candidatos (por "
+                "construcción), así que no hay vara real que aplicar."
+            ),
+        }
+
+    db = _resolve_database(database)
+    # Harness de crítica forzado (independiente de inference_critique_enabled, que
+    # solo gobierna mine_knowledge): sin cooccurrence/ontología (no aplican a
+    # candidatos cross-chunk), domina el juicio de faithfulness del crítico LLM.
+    critic = make_llm_fact_critic(_chat_openai_for_llm_inference(settings))
+    verifier = make_structural_verifier(
+        ontology=None,
+        llm_critic=critic,
+        accept_threshold=0.5,
+        weights=SignalWeights(
+            cooccurrence=0.0, both_mentioned=0.2, predicate_ontology=0.0, llm_faithfulness=0.8
+        ),
+    )
+
+    driver = graph_session()
+    try:
+        candidates = find_common_neighbor_candidates(
+            driver, database=db, min_common_neighbors=min_common_neighbors, limit=limit
+        )
+        relations: list = []
+        for cand in candidates:
+            src, tgt = cand["source_name"], cand["target_name"]
+            a_text = mentions_text_for_entity(driver, database=db, entity_name=src)
+            b_text = mentions_text_for_entity(driver, database=db, entity_name=tgt)
+            evidence = EvidenceIndex.from_text(f"{a_text}\n{b_text}")
+            candidate_fact = CandidateFact(subject=src, object=tgt, predicate_hint="DISCOVERED_LINK")
+            outcome = verifier(candidate_fact, evidence)
+            relations.append(
+                Relation(
+                    id=f"discovery_{uuid4().hex[:8]}",
+                    source_entity_id=f"entity_{src}",
+                    target_entity_id=f"entity_{tgt}",
+                    relation_type="DISCOVERED_LINK",
+                    confidence=outcome.score,
+                    provenance_ref="structural:common_neighbors",
+                    extraction_method="discovery_structural",
+                    decision_log_id=f"common_neighbors:{cand['common_neighbors']}",
+                    source_entity_name=src,
+                    target_entity_name=tgt,
+                    curation_state=outcome.decision,
+                )
+            )
+        repo = Neo4jChunkRepository(database=db)
+        try:
+            if relations:
+                repo.save_relations(relations)
+        finally:
+            if hasattr(repo, "close"):
+                repo.close()
+    finally:
+        try:
+            driver.close()
+        except Exception:
+            pass
+
+    curated = sum(1 for r in relations if r.curation_state == "Curated")
+    invalid = sum(1 for r in relations if r.curation_state == "Invalid")
+    return {
+        "available": True,
+        "candidates_generated": len(candidates),
+        "curated": curated,
+        "invalid": invalid,
+    }
+
+
+def reason_over_graph(
+    source_entity: str,
+    target_entity: str,
+    database: Optional[str] = None,
+    *,
+    max_hops: int = 3,
+    only_curated: bool = False,
+) -> Dict[str, Any]:
+    """Camino explicable entre dos entidades sobre hechos ya verificados (lectura).
+
+    No crea ni persiste nada. Si no hay camino en ``max_hops``, devuelve
+    ``{'found': False}`` -- eso no implica que no exista relación, solo que no hay
+    evidencia conectada dentro del radio pedido.
+    """
+    from ungraph.evaluation.graph_reasoning import shortest_path_between_entities
+    from ungraph.utils.graph_operations import graph_session
+
+    db = _resolve_database(database)
+    driver = graph_session()
+    try:
+        result = shortest_path_between_entities(
+            driver,
+            database=db,
+            source_name=source_entity,
+            target_name=target_entity,
+            max_hops=max_hops,
+            only_curated=only_curated,
+        )
+    finally:
+        try:
+            driver.close()
+        except Exception:
+            pass
+    if result is None:
+        return {"found": False, "source_entity": source_entity, "target_entity": target_entity}
+    return {"found": True, **result}
+
+
 def consolidate_entities(
     database: Optional[str] = None,
     *,
