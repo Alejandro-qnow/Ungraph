@@ -204,6 +204,17 @@ class Settings(BaseSettings):
             "preset ids (general, minimal, default) or ``ontology_sparql_profile_id`` when SPARQL is configured."
         ),
     )
+    inference_critique_enabled: bool = Field(
+        default=False,
+        description=(
+            "Harness propose->critique->verify (ungraph.reasoning.agentic) en mine_knowledge: "
+            "cada Relation extraida se somete a make_structural_verifier (senales deterministas "
+            "de evidencia/ontologia). Si hay openai_api_key disponible, se suma un FactCritic "
+            "LLM (make_llm_fact_critic) como senal adicional -- Ungraph dirige al LLM a juzgar "
+            "faithfulness, no al reves. Sin esta bandera, el comportamiento de mine_knowledge "
+            "no cambia (curation_state queda en 'Extracted')."
+        ),
+    )
     ontology_sparql_endpoint: Optional[str] = Field(
         default=None,
         description="SPARQL 1.1 HTTP endpoint; with nodes + relations queries enables remote profile loading.",

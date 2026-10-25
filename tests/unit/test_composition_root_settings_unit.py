@@ -85,3 +85,43 @@ def test_public_ingest_document_passes_settings_to_factory(tmp_path: Path):
     assert captured["settings"] is get_settings()
     assert captured["settings"].inference_mode == "pattern"
     fake_uc.execute.assert_called_once()
+
+
+@pytest.mark.unit
+def test_knowledge_mining_verifier_disabled_by_default():
+    """Sin inference_critique_enabled: la factory no construye verifier (comportamiento sin cambios)."""
+    from ungraph.application.dependencies import create_knowledge_mining_use_case
+
+    configure(inference_mode="pattern")
+    with (
+        patch(
+            "ungraph.application.dependencies.Neo4jChunkRepository",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "ungraph.application.dependencies.Neo4jIndexService",
+            return_value=MagicMock(),
+        ),
+    ):
+        uc = create_knowledge_mining_use_case()
+    assert uc._verifier is None
+
+
+@pytest.mark.unit
+def test_knowledge_mining_verifier_enabled_builds_deterministic_verifier_without_api_key():
+    """inference_critique_enabled=True sin openai_api_key: verifier deterministo (sin FactCritic LLM)."""
+    from ungraph.application.dependencies import create_knowledge_mining_use_case
+
+    configure(inference_mode="pattern", inference_critique_enabled=True, openai_api_key=None)
+    with (
+        patch(
+            "ungraph.application.dependencies.Neo4jChunkRepository",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "ungraph.application.dependencies.Neo4jIndexService",
+            return_value=MagicMock(),
+        ),
+    ):
+        uc = create_knowledge_mining_use_case()
+    assert uc._verifier is not None

@@ -65,6 +65,23 @@ class InferenceService(ABC):
 
 Factory: `create_inference_service(settings, language=…)` en el composition root de aplicación.
 
+### Harness propose → critique → verify (opcional, no reemplaza el slot)
+
+El slot produce (`propose`); `ungraph.reasoning.agentic` aporta el `critique`/`verify`
+anclado (señales deterministas: co-ocurrencia, ontología + `FactCritic` LLM opcional
+vía `make_llm_fact_critic`, inyectado — sin import de `langchain_*` en el crítico).
+Antes solo se usaba en `ungraph/evaluation/ablation_harness.py` (DoE de evaluación);
+con `inference_critique_enabled=True`, `create_knowledge_mining_use_case` lo cablea
+en el minado real: cada `Relation` extraída se critica contra la evidencia del propio
+chunk y su `curation_state` queda `Curated`/`Invalid` antes de persistir (`Extracted`
+si la bandera está apagada — comportamiento sin cambios).
+
+Esto es exactamente el patrón "Ungraph dirige al LLM" que pide el harness: Ungraph
+arma el prompt de faithfulness, exige un juicio JSON estructurado y decide con señales
+propias — el LLM nunca decide solo. El `FactCritic` acepta cualquier objeto con
+`.invoke(str) -> mensaje con .content` (no acopla a OpenAI); `OPENAI_API_KEY` es hoy
+la única vía de prueba configurada vía `ChatOpenAI`, no una dependencia del contrato.
+
 ### Qué no es el contrato
 
 - Un mega-diseño multiagente o “verify” post-hoc (Capa 2) no sustituye este I/O.

@@ -595,6 +595,27 @@ def create_ingest_tabular_use_case(
     )
 
 
+def _mining_verifier_from_settings(settings: Settings):
+    """Construye el harness propose->critique->verify para ``mine_knowledge``.
+
+    Determinista por defecto (senales de evidencia/ontologia); si hay
+    ``openai_api_key`` disponible, suma un ``FactCritic`` LLM (Ungraph arma el
+    prompt de faithfulness y le pide al LLM un juicio estructurado -- es Ungraph
+    quien dirige al LLM, no al reves). Devuelve ``None`` si
+    ``inference_critique_enabled`` esta apagado (comportamiento sin cambios).
+    """
+    if not getattr(settings, "inference_critique_enabled", False):
+        return None
+
+    from ungraph.reasoning.agentic import make_llm_fact_critic, make_structural_verifier
+
+    onto = resolve_inference_ontology_profile(settings)
+    llm_critic = None
+    if getattr(settings, "openai_api_key", None):
+        llm_critic = make_llm_fact_critic(_chat_openai_for_llm_inference(settings))
+    return make_structural_verifier(ontology=onto, llm_critic=llm_critic)
+
+
 def create_knowledge_mining_use_case(
     settings: Optional[Settings] = None,
     database: str = "neo4j",
@@ -602,6 +623,11 @@ def create_knowledge_mining_use_case(
 ) -> KnowledgeMiningUseCase:
     """
     Re-inferencia sobre :Chunk sin :Fact derivados (CLI ``infer --kmining``).
+
+    Si ``settings.inference_critique_enabled`` esta activo, cada ``Relation``
+    extraida pasa por el harness propose->critique->verify
+    (``ungraph.reasoning.agentic``) antes de persistir -- ver
+    ``_mining_verifier_from_settings``.
 
     Raises:
         RuntimeError: si no hay ``InferenceService`` disponible (dependencias / modo).
@@ -617,10 +643,12 @@ def create_knowledge_mining_use_case(
         )
     chunk_repository = Neo4jChunkRepository(database=database)
     index_service = Neo4jIndexService(database=database)
+    verifier = _mining_verifier_from_settings(settings)
     return KnowledgeMiningUseCase(
         chunk_repository=chunk_repository,
         inference_service=inference,
         index_service=index_service,
+        verifier=verifier,
     )
 
 
