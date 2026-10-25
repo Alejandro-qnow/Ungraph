@@ -48,6 +48,7 @@ __all__ = [
     
     # Funciones de alto nivel
     "ingest_document",
+    "bulk_ingest_documents",
     "search",
     "vector_search",
     "hybrid_search",
@@ -211,6 +212,57 @@ def ingest_document(
             use_case.chunk_repository.close()
         if hasattr(use_case.index_service, 'close'):
             use_case.index_service.close()
+
+
+def bulk_ingest_documents(
+    paths: List[str | Path],
+    chunk_size: int = 1000,
+    chunk_overlap: int = 200,
+    clean_text: bool = True,
+    database: Optional[str] = None,
+    embedding_model: Optional[str] = None,
+    inference_language: str = "en",
+) -> List[Tuple[str, str, Optional[str]]]:
+    """
+    Ingiere varios documentos (duplicate guard + catálogo), con concurrencia acotada.
+
+    Ya existía como caso de uso (`BulkIngestDocumentsUseCase`, usado por la CLI
+    `ungraph ingest --folder`) pero no estaba expuesto en la API pública ni en MCP.
+    Usa el mismo `InferenceService` configurado (``inference_mode``) para los 6
+    documentos.
+
+    Args:
+        paths: Rutas a los archivos a ingerir.
+        chunk_size / chunk_overlap / clean_text: Igual que ``ingest_document``.
+        database: Base Neo4j (opcional).
+        embedding_model: Modelo de embeddings (opcional).
+        inference_language: 'en' o 'es'.
+
+    Returns:
+        Lista de ``(path, status, detail)`` — ``status`` es ``ok``/``skipped``/``error``.
+    """
+    settings = get_settings()
+    db_name = database or settings.neo4j_database
+    emb_model = embedding_model or settings.embedding_model
+
+    from ungraph.application.dependencies import create_bulk_ingest_documents_use_case
+
+    bulk = create_bulk_ingest_documents_use_case(
+        settings=settings,
+        database=db_name,
+        embedding_model=emb_model,
+        inference_language=inference_language,
+    )
+    try:
+        outcomes = bulk.execute(
+            [Path(p) for p in paths],
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            clean_text=clean_text,
+        )
+        return [(str(p), status, detail) for p, status, detail in outcomes]
+    finally:
+        bulk.close()
 
 
 def search(
