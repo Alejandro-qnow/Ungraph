@@ -21,7 +21,8 @@ from typing import Any, Dict, List
 
 from neo4j import Driver
 
-from ungraph.evaluation.knowledge_discovery import detect_entity_communities
+from ungraph.domain.value_objects.entity_quality import is_low_value_entity_name
+from ungraph.evaluation.knowledge_discovery import _looks_like_table_fragment, detect_entity_communities
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,8 @@ def build_corpus_orientation(
 
     by_community: Dict[int, List[str]] = defaultdict(list)
     for name, cid in communities.items():
+        if is_low_value_entity_name(name) or _looks_like_table_fragment(name):
+            continue
         by_community[cid].append(name)
 
     summaries: List[Dict[str, Any]] = []

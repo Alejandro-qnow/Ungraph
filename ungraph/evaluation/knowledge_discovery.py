@@ -20,9 +20,27 @@ from typing import Any, Dict, List
 
 from neo4j import Driver
 
+import re
+
+from ungraph.domain.value_objects.entity_quality import is_low_value_entity_name
 from ungraph.domain.value_objects.relation_types import STRUCTURAL_RELATION_TYPES
 
 logger = logging.getLogger(__name__)
+
+_TRAILING_TABLE_NUMBER = re.compile(r"\d+\.\d*\.?$")
+
+
+def _looks_like_table_fragment(name: str) -> bool:
+    """``True`` si ``name`` termina en un numero decimal suelto (``"...40.9"``,
+    ``"...0.1."``) -- patron real de ruido encontrado en ``find_embedding_bridge_candidates``
+    sobre ``corpus_b``: celdas de tabla (benchmarks de AgentBench, metricas de
+    QSPR) mal fusionadas al nombre de la entidad durante la extraccion. No
+    cubierto por ``is_low_value_entity_name`` porque el nombre SI tiene letras
+    y tokens no numericos (p. ej. "Digital Card Game 40.9") -- la heuristica
+    aqui es mas especifica: mira solo el ULTIMO token.
+    """
+    tokens = name.strip().split()
+    return bool(tokens) and bool(_TRAILING_TABLE_NUMBER.search(tokens[-1]))
 
 
 def find_common_neighbor_candidates(
@@ -240,6 +258,8 @@ def find_embedding_bridge_candidates(
 
     by_community: Dict[int, List[str]] = {}
     for name, cid in communities.items():
+        if is_low_value_entity_name(name) or _looks_like_table_fragment(name):
+            continue
         by_community.setdefault(cid, []).append(name)
     representatives: List[str] = []
     for names in by_community.values():

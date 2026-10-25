@@ -148,26 +148,30 @@ def test_find_embedding_bridge_candidates_finds_cross_community_similarity():
         _result(),  # graph.project
         _result(
             rows=[
-                {"name": "A", "communityId": 0},
-                {"name": "B", "communityId": 0},
-                {"name": "C", "communityId": 1},
+                {"name": "Kernel", "communityId": 0},
+                {"name": "Feature Map", "communityId": 0},
+                {"name": "AgentBench", "communityId": 1},
             ]
         ),  # louvain stream
         _result(),  # graph.drop
         _result(
-            rows=[{"name": "A", "span": 3}, {"name": "B", "span": 2}, {"name": "C", "span": 3}]
+            rows=[
+                {"name": "Kernel", "span": 3},
+                {"name": "Feature Map", "span": 2},
+                {"name": "AgentBench", "span": 3},
+            ]
         ),  # span
-        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding A
-        _result(rows=[{"emb": [0.0, 1.0]}]),  # embedding B
-        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding C
-        _result(single_val={"connected": False}),  # shortestPath A-C
+        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding Kernel
+        _result(rows=[{"emb": [0.0, 1.0]}]),  # embedding Feature Map
+        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding AgentBench
+        _result(single_val={"connected": False}),  # shortestPath Kernel-AgentBench
     ]
 
     candidates = find_embedding_bridge_candidates(driver, database="neo4j", similarity_threshold=0.75)
 
     assert len(candidates) == 1
-    assert candidates[0]["source_name"] == "A"
-    assert candidates[0]["target_name"] == "C"
+    assert candidates[0]["source_name"] == "Kernel"
+    assert candidates[0]["target_name"] == "AgentBench"
     assert candidates[0]["similarity"] == 1.0
 
 
@@ -180,12 +184,44 @@ def test_find_embedding_bridge_candidates_skips_pairs_already_connected():
         _result(single_val={"v": "2.24.0"}),
         _result(single_val={"exists": False}),
         _result(),
-        _result(rows=[{"name": "A", "communityId": 0}, {"name": "C", "communityId": 1}]),
+        _result(rows=[{"name": "Kernel", "communityId": 0}, {"name": "AgentBench", "communityId": 1}]),
         _result(),
-        _result(rows=[{"name": "A", "span": 3}, {"name": "C", "span": 3}]),
+        _result(rows=[{"name": "Kernel", "span": 3}, {"name": "AgentBench", "span": 3}]),
         _result(rows=[{"emb": [1.0, 0.0]}]),
         _result(rows=[{"emb": [1.0, 0.0]}]),
         _result(single_val={"connected": True}),  # ya hay camino -> se descarta
+    ]
+
+    candidates = find_embedding_bridge_candidates(driver, database="neo4j", similarity_threshold=0.75)
+
+    assert candidates == []
+
+
+def test_find_embedding_bridge_candidates_filters_table_fragment_noise():
+    """'Digital Card Game 40.9' es ruido real (celda de tabla fusionada al
+    nombre de la entidad, encontrado en la corrida sobre corpus_b) -- debe
+    quedar fuera de los representativos, aunque su embedding sea casi
+    identico al de otra entidad."""
+    driver = MagicMock()
+    session = MagicMock()
+    driver.session.return_value.__enter__.return_value = session
+
+    session.run.side_effect = [
+        _result(single_val={"v": "2.24.0"}),
+        _result(single_val={"exists": False}),
+        _result(),
+        _result(
+            rows=[
+                {"name": "Digital Card Game 40.9", "communityId": 0},
+                {"name": "AgentBench", "communityId": 1},
+            ]
+        ),
+        _result(),
+        _result(
+            rows=[{"name": "Digital Card Game 40.9", "span": 3}, {"name": "AgentBench", "span": 3}]
+        ),
+        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding AgentBench (unica representativa sobreviviente)
+        # sin pareja cross-comunidad posible (unico nombre en `embeddings`) -> sin llamadas de pares
     ]
 
     candidates = find_embedding_bridge_candidates(driver, database="neo4j", similarity_threshold=0.75)
