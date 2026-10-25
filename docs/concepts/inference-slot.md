@@ -82,6 +82,23 @@ propias — el LLM nunca decide solo. El `FactCritic` acepta cualquier objeto co
 `.invoke(str) -> mensaje con .content` (no acopla a OpenAI); `OPENAI_API_KEY` es hoy
 la única vía de prueba configurada vía `ChatOpenAI`, no una dependencia del contrato.
 
+### Tools MCP de auto-evaluación
+
+`mcp_servers/ungraph_mcp/` expone el harness y el slot vía `ungraph.reasoning`; hasta
+esta oleada no tenía ninguna tool de evaluación/auto-evaluación (un agente consumidor
+no podía saber si se estaba desviando). Dos tools nuevas cierran ese hueco, reusando
+maquinaria ya existente en `ungraph/evaluation/`:
+
+| Tool MCP | Fachada | Tipo | Reusa |
+|----------|---------|------|-------|
+| `curation_drift` | `ungraph.reasoning.curation_drift` | Determinista | `ungraph/evaluation/curation_stats.py` (nuevo, agrega `curation_state` sobre el grafo) |
+| `evaluate_extraction` | `ungraph.reasoning.evaluate_chunk_extraction` | No-determinista (LLM) | `ungraph/evaluation/extraction_deepeval.py` (ya existía, solo no estaba expuesto) |
+
+`curation_drift` responde "¿cuántas relaciones rechazó el crítico?" (`relation_invalid_ratio`,
+`None` si `inference_critique_enabled` está apagado — no hay nada que medir, no "todo bien").
+`evaluate_extraction` responde "¿esta entidad tiene apoyo real en el texto?" vía
+`ContextualRelevancyMetric` de DeepEval, re-extrayendo sin persistir.
+
 ### Qué no es el contrato
 
 - Un mega-diseño multiagente o “verify” post-hoc (Capa 2) no sustituye este I/O.

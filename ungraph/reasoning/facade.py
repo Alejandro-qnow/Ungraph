@@ -70,6 +70,85 @@ def validate_topology(
     return {"ok": report.ok, "issues": list(report.issues)}
 
 
+def curation_drift(database: Optional[str] = None) -> Dict[str, Any]:
+    """Auto-evaluación read-only: conteos de ``curation_state`` + ratio de invalidez.
+
+    Señal determinista para que un agente consumidor sepa si se está desviando: si
+    ``inference_critique_enabled`` está activo (ver ``ungraph.core.configuration``),
+    ``relation_invalid_ratio`` sube cuando el crítico rechaza una fracción creciente de
+    las relaciones extraídas. Sin crítica wireada, los conteos quedan en "Extracted" y
+    ``relation_invalid_ratio`` es ``None`` (nada que medir, no "todo bien").
+    """
+    from ungraph.evaluation.curation_stats import collect_curation_state_stats
+    from ungraph.utils.graph_operations import graph_session
+
+    db = _resolve_database(database)
+    driver = graph_session()
+    try:
+        stats = collect_curation_state_stats(driver, database=db)
+    finally:
+        try:
+            driver.close()
+        except Exception:
+            pass
+    return stats.to_json_obj()
+
+
+def evaluate_chunk_extraction(
+    chunk_id: str,
+    database: Optional[str] = None,
+    *,
+    inference_language: str = "en",
+    relevancy_threshold: float = 0.5,
+) -> Dict[str, Any]:
+    """Auto-evaluación no-determinista: ¿las entidades extraídas de este chunk tienen
+    apoyo real en su texto? Usa DeepEval ``ContextualRelevancyMetric`` (requiere
+    ``pip install 'ungraph[eval]'`` y un juez LLM configurado, p. ej. ``OPENAI_API_KEY``).
+
+    Re-extrae entidades con el ``InferenceService`` configurado (no persiste nada;
+    es una medición, no un re-minado) y puntúa cada una contra el texto del chunk.
+
+    Returns:
+        Ver ``extraction_deepeval.try_score_extractions_contextual_relevancy``; si
+        DeepEval no está instalado, ``available=False`` sin romper al llamador.
+    """
+    from ungraph.application.dependencies import create_inference_service
+    from ungraph.evaluation.extraction_deepeval import (
+        try_score_extractions_contextual_relevancy,
+    )
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
+
+    db = _resolve_database(database)
+    settings = get_settings()
+    repo = Neo4jChunkRepository(database=db)
+    try:
+        chunk = repo.find_by_id(chunk_id)
+        if chunk is None:
+            raise ValueError(f"Chunk no encontrado: {chunk_id}")
+        inference = create_inference_service(settings, language=inference_language)
+        if inference is None:
+            raise RuntimeError(
+                "Inference service no disponible (ver UNGRAPH_INFERENCE_MODE)."
+            )
+        entities = inference.extract_entities(chunk)
+        result = try_score_extractions_contextual_relevancy(
+            chunk_text=chunk.page_content,
+            entities=entities,
+            relevancy_threshold=relevancy_threshold,
+        )
+    finally:
+        if hasattr(repo, "close"):
+            try:
+                repo.close()
+            except Exception:
+                pass
+    result["chunk_id"] = chunk_id
+    result["entities_extracted"] = len(entities)
+    return result
+
+
 def consolidate_entities(
     database: Optional[str] = None,
     *,

@@ -58,6 +58,8 @@ __all__ = [
     "infer_over_document",
     "graph_stats",
     "validate_topology",
+    "curation_drift",
+    "evaluate_chunk_extraction",
 
     # Clases para uso avanzado
     "IngestDocumentUseCase",
@@ -738,6 +740,31 @@ def graph_stats(database: Optional[str] = None) -> Dict[str, Any]:
     from ungraph.reasoning import graph_stats as _graph_stats
 
     return _graph_stats(database=database)
+
+
+def curation_drift(database: Optional[str] = None) -> Dict[str, Any]:
+    """Auto-evaluación: conteos/ratio de ``curation_state`` (R/O). Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import curation_drift as _curation_drift
+
+    return _curation_drift(database=database)
+
+
+def evaluate_chunk_extraction(
+    chunk_id: str,
+    database: Optional[str] = None,
+    *,
+    inference_language: str = "en",
+    relevancy_threshold: float = 0.5,
+) -> Dict[str, Any]:
+    """Auto-evaluación DeepEval de las entidades extraídas de un chunk. Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import evaluate_chunk_extraction as _evaluate_chunk_extraction
+
+    return _evaluate_chunk_extraction(
+        chunk_id,
+        database=database,
+        inference_language=inference_language,
+        relevancy_threshold=relevancy_threshold,
+    )
 
 
 def validate_topology(
