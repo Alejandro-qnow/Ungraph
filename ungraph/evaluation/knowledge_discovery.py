@@ -113,6 +113,7 @@ def find_topological_candidates(
                 ORDER BY similarity DESC
                 LIMIT $limit
                 """,
+                name=graph_name,
                 cutoff=similarity_cutoff,
                 limit=limit,
             )
