@@ -249,6 +249,41 @@ def test_critique_prioritized_relations_updates_in_place_with_same_relation_id()
     assert {r.extraction_method for r in saved} == {"llm", "spacy"}
 
 
+def test_corpus_orientation_is_exported():
+    assert callable(reasoning.corpus_orientation)
+    assert "corpus_orientation" in reasoning.__all__
+    assert callable(ungraph.corpus_orientation)
+    assert "corpus_orientation" in ungraph.__all__
+
+
+def test_corpus_orientation_unavailable_without_gds():
+    with (
+        patch("ungraph.utils.graph_operations.graph_session", return_value=MagicMock()),
+        patch(
+            "ungraph.evaluation.corpus_orientation.build_corpus_orientation",
+            return_value=[],
+        ),
+    ):
+        result = reasoning.corpus_orientation()
+    assert result["available"] is False
+
+
+def test_corpus_orientation_returns_communities():
+    fake_communities = [
+        {"community_id": 0, "size": 3, "top_entities": ["Kernel"], "representative_excerpt": "texto"}
+    ]
+    with (
+        patch("ungraph.utils.graph_operations.graph_session", return_value=MagicMock()),
+        patch(
+            "ungraph.evaluation.corpus_orientation.build_corpus_orientation",
+            return_value=fake_communities,
+        ),
+    ):
+        result = reasoning.corpus_orientation()
+    assert result["available"] is True
+    assert result["communities"] == fake_communities
+
+
 def test_reason_over_graph_found():
     fake_driver = MagicMock()
     with (

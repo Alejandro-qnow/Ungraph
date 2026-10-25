@@ -20,6 +20,7 @@ un agente (p. ej. Claude vía MCP) o, en el futuro, un grafo LangGraph interno.
 
 from ungraph.reasoning.facade import (
     consolidate_entities,
+    corpus_orientation,
     critique_candidate_links,
     critique_prioritized_relations,
     curation_drift,
@@ -35,6 +36,7 @@ from ungraph.reasoning.facade import (
 
 __all__ = [
     "consolidate_entities",
+    "corpus_orientation",
     "critique_candidate_links",
     "critique_prioritized_relations",
     "curation_drift",

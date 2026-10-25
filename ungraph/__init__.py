@@ -65,6 +65,7 @@ __all__ = [
     "reason_over_graph",
     "critique_candidate_links",
     "critique_prioritized_relations",
+    "corpus_orientation",
 
     # Clases para uso avanzado
     "IngestDocumentUseCase",
@@ -829,6 +830,7 @@ def discover_knowledge(
     mechanism: str = "common_neighbors",
     min_common_neighbors: int = 2,
     similarity_cutoff: float = 0.1,
+    embedding_similarity_threshold: float = 0.75,
     limit: int = 20,
 ) -> Dict[str, Any]:
     """Hipótesis de descubrimiento (conocimiento NO visto), críticas y persistidas. Ver ``ungraph.reasoning``."""
@@ -839,7 +841,8 @@ def discover_knowledge(
         mechanism=mechanism,
         min_common_neighbors=min_common_neighbors,
         similarity_cutoff=similarity_cutoff,
-        limit=limit
+        embedding_similarity_threshold=embedding_similarity_threshold,
+        limit=limit,
     )
 
 
@@ -871,6 +874,24 @@ def critique_candidate_links(
     from ungraph.reasoning import critique_candidate_links as _critique_candidate_links
 
     return _critique_candidate_links(pairs, database=database)
+
+
+def corpus_orientation(
+    database: Optional[str] = None,
+    *,
+    max_communities: int = 20,
+    top_entities_per_community: int = 5,
+    excerpt_chars: int = 280,
+) -> Dict[str, Any]:
+    """Mapa barato de un corpus ya ingerido (comunidades + extracto real), sin leerlo todo. Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import corpus_orientation as _corpus_orientation
+
+    return _corpus_orientation(
+        database=database,
+        max_communities=max_communities,
+        top_entities_per_community=top_entities_per_community,
+        excerpt_chars=excerpt_chars,
+    )
 
 
 def critique_prioritized_relations(

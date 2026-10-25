@@ -264,34 +264,42 @@ def discover_knowledge(
     mechanism: str = "common_neighbors",
     min_common_neighbors: int = 2,
     similarity_cutoff: float = 0.1,
+    embedding_similarity_threshold: float = 0.75,
     limit: int = 20,
 ) -> Dict[str, Any]:
     """Genera y critica hipótesis de descubrimiento (conocimiento NO visto).
 
     Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta.
-    Dos fuentes de candidatos posibles (``mechanism``), **mismo gate** para ambas:
+    Tres fuentes de candidatos posibles (``mechanism``), **mismo gate** para las tres:
 
     - ``"common_neighbors"`` (default): pares de :Entity sin arista directa que
       comparten >= N vecinos comunes (regla artesanal, 100% Cypher) -- familia
       ``discovery_structural``.
     - ``"topological"``: mismo tipo de candidato, pero generado con
       ``gds.nodeSimilarity`` (Jaccard real sobre vecinos compartidos, server-side
-      en Neo4j) -- familia ``discovery_topological``. Requiere el plugin GDS en
-      el servidor; si no está, devuelve ``available=False`` con el motivo (no
-      rompe, Ungraph no exige GDS).
+      en Neo4j) -- familia ``discovery_topological``.
+    - ``"semantic"``: pares en comunidades Louvain DISTINTAS (sin camino
+      estructural entre ellas) cuyo embedding de texto es semánticamente cercano
+      -- familia ``discovery_semantic``. Complementa a las dos anteriores (ambas
+      basadas en proximidad estructural): este mecanismo encuentra el caso
+      opuesto, "se parecen por significado pero el grafo no los conecta".
 
-    En ambos casos, cada candidato pasa por el harness propose->critique->verify
+    Las tres requieren GDS; si no está, devuelven ``available=False`` con el
+    motivo (no rompe, Ungraph no exige GDS).
+
+    En todos los casos, cada candidato pasa por el harness propose->critique->verify
     (``ungraph.reasoning.agentic``) con un crítico LLM **obligatorio** (a
     diferencia de ``mine_knowledge``, aquí no hay señal de co-ocurrencia textual
     posible por construcción -- sin LLM no hay vara real que aplicar).
 
     Returns:
         ``{'available', 'candidates_generated', 'curated', 'invalid', 'reason'?}``.
-        ``available=False`` si no hay ``openai_api_key``, o si ``mechanism=
-        "topological"`` y GDS no está disponible en el servidor.
+        ``available=False`` si no hay ``openai_api_key``, o si GDS no está
+        disponible en el servidor (mechanism != "common_neighbors").
     """
     from ungraph.evaluation.knowledge_discovery import (
         find_common_neighbor_candidates,
+        find_embedding_bridge_candidates,
         find_topological_candidates,
     )
     from ungraph.utils.graph_operations import graph_session
@@ -306,8 +314,8 @@ def discover_knowledge(
                 "construcción), así que no hay vara real que aplicar."
             ),
         }
-    if mechanism not in ("common_neighbors", "topological"):
-        raise ValueError(f"mechanism inválido: {mechanism!r} (common_neighbors|topological)")
+    if mechanism not in ("common_neighbors", "topological", "semantic"):
+        raise ValueError(f"mechanism inválido: {mechanism!r} (common_neighbors|topological|semantic)")
 
     db = _resolve_database(database)
     verifier = _build_discovery_verifier(settings)
@@ -324,6 +332,16 @@ def discover_knowledge(
                     "reason": "GDS no disponible en el servidor o sin candidatos topológicos por encima del cutoff.",
                 }
             tag_key, extraction_method, decision_prefix = "similarity", "discovery_topological", "node_similarity"
+        elif mechanism == "semantic":
+            candidates = find_embedding_bridge_candidates(
+                driver, database=db, similarity_threshold=embedding_similarity_threshold, limit=limit
+            )
+            if not candidates:
+                return {
+                    "available": False,
+                    "reason": "GDS no disponible en el servidor o sin candidatos semánticos por encima del umbral.",
+                }
+            tag_key, extraction_method, decision_prefix = "similarity", "discovery_semantic", "embedding_bridge"
         else:
             candidates = find_common_neighbor_candidates(
                 driver, database=db, min_common_neighbors=min_common_neighbors, limit=limit
@@ -400,6 +418,49 @@ def critique_candidate_links(
         extraction_method="discovery_agentic",
         decision_log_prefix="agentic_mcp",
     )
+
+
+def corpus_orientation(
+    database: Optional[str] = None,
+    *,
+    max_communities: int = 20,
+    top_entities_per_community: int = 5,
+    excerpt_chars: int = 280,
+) -> Dict[str, Any]:
+    """Mapa barato de un corpus ya ingerido, para orientar a un agente sin que lea todo.
+
+    Determinista, sin LLM, sin costo de tokens: comunidades (Louvain vía GDS) +
+    entidades representativas + UN extracto de texto real por comunidad. Es la
+    pieza de "Plug And Infer" del lado de Ungraph -- cualquier LLM/agente que
+    consuma esto via MCP decide qué leer/razonar a fondo (p. ej. con
+    ``reason_over_graph``/``critique_candidate_links``), Ungraph solo reduce el
+    costo de orientarse. Requiere GDS; si no está, ``available=False``.
+
+    Returns:
+        ``{'available', 'communities': [...]}`` -- cada comunidad con
+        ``community_id``, ``size``, ``top_entities``, ``representative_excerpt``.
+    """
+    from ungraph.evaluation.corpus_orientation import build_corpus_orientation
+    from ungraph.utils.graph_operations import graph_session
+
+    db = _resolve_database(database)
+    driver = graph_session()
+    try:
+        communities = build_corpus_orientation(
+            driver,
+            database=db,
+            max_communities=max_communities,
+            top_entities_per_community=top_entities_per_community,
+            excerpt_chars=excerpt_chars,
+        )
+    finally:
+        try:
+            driver.close()
+        except Exception:
+            pass
+    if not communities:
+        return {"available": False, "reason": "GDS no disponible en el servidor o sin comunidades detectadas."}
+    return {"available": True, "communities": communities}
 
 
 def critique_prioritized_relations(

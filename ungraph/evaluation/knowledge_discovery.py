@@ -132,6 +132,171 @@ def find_topological_candidates(
     return out
 
 
+def detect_entity_communities(
+    driver: Driver,
+    *,
+    database: str = "neo4j",
+    exclude_entity_types: tuple = ("Person", "Location"),
+    graph_name: str = "ungraph-entity-communities",
+) -> Dict[str, int]:
+    """``{entity_name: community_id}`` vía Louvain (GDS) sobre el co-grafo de :Entity.
+
+    Helper compartido por ``find_embedding_bridge_candidates`` (familia
+    ``discovery_semantic``) y ``corpus_orientation`` (resumen barato de un corpus
+    para que un agente lo escanee sin leer todo). Degrada a ``{}`` si GDS no está
+    disponible -- igual que el resto de este módulo, Ungraph nunca exige GDS.
+    """
+    try:
+        with driver.session(database=database) as session:
+            session.run("RETURN gds.version() AS v").single()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("GDS no disponible, sin deteccion de comunidades: %s", exc)
+        return {}
+
+    communities: Dict[str, int] = {}
+    with driver.session(database=database) as session:
+        exists = session.run(
+            "CALL gds.graph.exists($name) YIELD exists", name=graph_name
+        ).single()["exists"]
+        if exists:
+            session.run("CALL gds.graph.drop($name)", name=graph_name)
+        session.run(
+            """
+            CALL gds.graph.project(
+                $name, 'Entity', {ALL: {type: '*', orientation: 'UNDIRECTED'}}
+            )
+            """,
+            name=graph_name,
+        )
+        try:
+            rows = session.run(
+                """
+                CALL gds.louvain.stream($name)
+                YIELD nodeId, communityId
+                WITH gds.util.asNode(nodeId) AS n, communityId
+                WHERE NOT n.type IN $excluded
+                RETURN n.name AS name, communityId
+                """,
+                name=graph_name,
+                excluded=list(exclude_entity_types),
+            )
+            for rec in rows:
+                communities[rec["name"]] = rec["communityId"]
+        finally:
+            session.run("CALL gds.graph.drop($name)", name=graph_name)
+    return communities
+
+
+def _cosine_similarity(a: List[float], b: List[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    if na == 0.0 or nb == 0.0:
+        return 0.0
+    return dot / (na * nb)
+
+
+def find_embedding_bridge_candidates(
+    driver: Driver,
+    *,
+    database: str = "neo4j",
+    similarity_threshold: float = 0.75,
+    top_per_community: int = 5,
+    exclude_entity_types: tuple = ("Person", "Location"),
+    limit: int = 20,
+    graph_name: str = "ungraph-entity-communities",
+) -> List[Dict[str, Any]]:
+    """Candidatos cross-comunidad por similitud de EMBEDDING, no de topología.
+
+    Complementa a ``find_common_neighbor_candidates``/``find_topological_candidates``
+    (ambas basadas en proximidad estructural -- vecinos compartidos) con el caso
+    opuesto: dos entidades en comunidades Louvain DISTINTAS (sin camino existente
+    entre ellas), cuyo embedding de texto (``Chunk.embeddings``, ya persistido por
+    la ingesta) es semánticamente cercano. Es el caso "se parecen por significado
+    pero el grafo no los conecta" -- ningún mecanismo de descubrimiento anterior
+    mira la geometría del embedding, solo la estructura del grafo. Familia
+    ``discovery_semantic`` (ver docs/concepts/knowledge-discovery.md).
+
+    Acotado por costo: solo compara las ``top_per_community`` entidades (por span
+    multi-documento) de cada comunidad, no todas -- evita O(n^2) sobre miles de
+    entidades.
+    """
+    communities = detect_entity_communities(
+        driver, database=database, exclude_entity_types=exclude_entity_types, graph_name=graph_name
+    )
+    if not communities:
+        return []
+
+    with driver.session(database=database) as session:
+        rows = session.run(
+            """
+            MATCH (c:Chunk)-[:MENTIONS]->(e:Entity)
+            WHERE e.name IN $names
+            RETURN e.name AS name, count(DISTINCT c.source_document_uid) AS span
+            """,
+            names=list(communities.keys()),
+        )
+        span = {rec["name"]: rec["span"] for rec in rows}
+
+    by_community: Dict[int, List[str]] = {}
+    for name, cid in communities.items():
+        by_community.setdefault(cid, []).append(name)
+    representatives: List[str] = []
+    for names in by_community.values():
+        names_sorted = sorted(names, key=lambda n: span.get(n, 0), reverse=True)
+        representatives.extend(names_sorted[:top_per_community])
+
+    embeddings: Dict[str, List[float]] = {}
+    with driver.session(database=database) as session:
+        for name in representatives:
+            rows = session.run(
+                """
+                MATCH (c:Chunk)-[:MENTIONS]->(e:Entity {name: $name})
+                WHERE c.embeddings IS NOT NULL
+                RETURN c.embeddings AS emb LIMIT 5
+                """,
+                name=name,
+            )
+            vecs = [rec["emb"] for rec in rows if rec["emb"]]
+            if vecs:
+                dim = len(vecs[0])
+                embeddings[name] = [sum(v[i] for v in vecs) / len(vecs) for i in range(dim)]
+
+    candidates: List[Dict[str, Any]] = []
+    names_list = list(embeddings.keys())
+    with driver.session(database=database) as session:
+        for i in range(len(names_list)):
+            for j in range(i + 1, len(names_list)):
+                a, b = names_list[i], names_list[j]
+                if communities[a] == communities[b]:
+                    continue
+                sim = _cosine_similarity(embeddings[a], embeddings[b])
+                if sim < similarity_threshold:
+                    continue
+                connected = session.run(
+                    """
+                    MATCH (x:Entity {name: $a})
+                    OPTIONAL MATCH p = shortestPath((x)-[*..3]-(y:Entity {name: $b}))
+                    RETURN p IS NOT NULL AS connected
+                    """,
+                    a=a,
+                    b=b,
+                ).single()["connected"]
+                if connected:
+                    continue
+                candidates.append(
+                    {
+                        "source_name": a,
+                        "target_name": b,
+                        "similarity": round(sim, 4),
+                        "source_community": communities[a],
+                        "target_community": communities[b],
+                    }
+                )
+    candidates.sort(key=lambda r: r["similarity"], reverse=True)
+    return candidates[:limit]
+
+
 def _entity_bridge_scores(
     driver: Driver,
     *,
