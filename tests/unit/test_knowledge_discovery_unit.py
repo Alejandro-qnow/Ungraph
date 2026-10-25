@@ -8,6 +8,7 @@ import pytest
 
 from ungraph.evaluation.knowledge_discovery import (
     find_common_neighbor_candidates,
+    find_topological_candidates,
     mentions_text_for_entity,
 )
 
@@ -39,6 +40,36 @@ def test_find_common_neighbor_candidates_maps_rows():
         "target_name": "Beta",
         "common_neighbors": 3,
     }
+
+
+def test_find_topological_candidates_returns_empty_when_gds_unavailable():
+    """Agnosticismo: si el plugin GDS no está en el servidor, degrada con gracia (no rompe)."""
+    driver = MagicMock()
+    session = MagicMock()
+    driver.session.return_value.__enter__.return_value = session
+    session.run.side_effect = Exception("GDS plugin not installed")
+
+    result = find_topological_candidates(driver, database="neo4j")
+
+    assert result == []
+
+
+def test_find_topological_candidates_maps_similarity_rows():
+    driver = MagicMock()
+    session = MagicMock()
+    driver.session.return_value.__enter__.return_value = session
+
+    version_ok = MagicMock()
+    version_ok.single.return_value = {"v": "2.24.0"}
+    exists_false = MagicMock()
+    exists_false.single.return_value = {"exists": False}
+    stream_rows = [{"source_name": "Alpha", "target_name": "Beta", "similarity": 0.8}]
+
+    session.run.side_effect = [version_ok, exists_false, MagicMock(), stream_rows, MagicMock()]
+
+    candidates = find_topological_candidates(driver, database="neo4j", similarity_cutoff=0.1)
+
+    assert candidates == [{"source_name": "Alpha", "target_name": "Beta", "similarity": 0.8}]
 
 
 def test_mentions_text_for_entity_joins_chunk_texts():

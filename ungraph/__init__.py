@@ -825,14 +825,20 @@ def evaluate_chunk_extraction(
 def discover_knowledge(
     database: Optional[str] = None,
     *,
+    mechanism: str = "common_neighbors",
     min_common_neighbors: int = 2,
+    similarity_cutoff: float = 0.1,
     limit: int = 20,
 ) -> Dict[str, Any]:
     """Hipótesis de descubrimiento (conocimiento NO visto), críticas y persistidas. Ver ``ungraph.reasoning``."""
     from ungraph.reasoning import discover_knowledge as _discover_knowledge
 
     return _discover_knowledge(
-        database=database, min_common_neighbors=min_common_neighbors, limit=limit
+        database=database,
+        mechanism=mechanism,
+        min_common_neighbors=min_common_neighbors,
+        similarity_cutoff=similarity_cutoff,
+        limit=limit
     )
 
 

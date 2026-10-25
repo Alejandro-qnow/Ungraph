@@ -15,9 +15,12 @@ No hay LLM en este módulo: solo Cypher determinista. El harness de crítica
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List
 
 from neo4j import Driver
+
+logger = logging.getLogger(__name__)
 
 
 def find_common_neighbor_candidates(
@@ -54,6 +57,75 @@ def find_common_neighbor_candidates(
                     "common_neighbors": int(rec["common_neighbors"]),
                 }
             )
+    return out
+
+
+def find_topological_candidates(
+    driver: Driver,
+    *,
+    database: str = "neo4j",
+    similarity_cutoff: float = 0.1,
+    limit: int = 50,
+    graph_name: str = "ungraph-entity-similarity",
+) -> List[Dict[str, Any]]:
+    """Pares de :Entity sin arista directa, por similitud topológica real (GDS).
+
+    Generaliza ``find_common_neighbor_candidates`` (conteo artesanal) con
+    ``gds.nodeSimilarity`` (Jaccard sobre vecinos compartidos, server-side en
+    Neo4j) -- ver docs/concepts/knowledge-discovery.md "Tercera fuente de
+    candidatos: topológica". Requiere el plugin GDS en el servidor Neo4j (no
+    agrega dependencia Python); si no está disponible, degrada con gracia
+    devolviendo una lista vacía (mismo patrón que
+    ``GDSService._check_gds_available``) -- Ungraph nunca exige GDS.
+    """
+    try:
+        with driver.session(database=database) as session:
+            session.run("RETURN gds.version() AS v").single()
+    except Exception as exc:  # noqa: BLE001 -- GDS no instalado/disponible
+        logger.warning("GDS no disponible, se omite la fuente topológica: %s", exc)
+        return []
+
+    out: List[Dict[str, Any]] = []
+    with driver.session(database=database) as session:
+        exists = session.run(
+            "CALL gds.graph.exists($name) YIELD exists", name=graph_name
+        ).single()["exists"]
+        if exists:
+            session.run("CALL gds.graph.drop($name)", name=graph_name)
+        session.run(
+            """
+            CALL gds.graph.project(
+                $name,
+                'Entity',
+                {ALL: {type: '*', orientation: 'UNDIRECTED'}}
+            )
+            """,
+            name=graph_name,
+        )
+        try:
+            rows = session.run(
+                """
+                CALL gds.nodeSimilarity.stream($name, {similarityCutoff: $cutoff})
+                YIELD node1, node2, similarity
+                WITH gds.util.asNode(node1) AS a, gds.util.asNode(node2) AS b, similarity
+                WHERE a.name < b.name AND NOT (a)-[]-(b)
+                RETURN a.name AS source_name, b.name AS target_name, similarity
+                ORDER BY similarity DESC
+                LIMIT $limit
+                """,
+                cutoff=similarity_cutoff,
+                limit=limit,
+            )
+            for rec in rows:
+                out.append(
+                    {
+                        "source_name": rec["source_name"],
+                        "target_name": rec["target_name"],
+                        "similarity": float(rec["similarity"]),
+                    }
+                )
+        finally:
+            session.run("CALL gds.graph.drop($name)", name=graph_name)
     return out
 
 

@@ -261,26 +261,39 @@ def _critique_and_persist_pairs(
 def discover_knowledge(
     database: Optional[str] = None,
     *,
+    mechanism: str = "common_neighbors",
     min_common_neighbors: int = 2,
+    similarity_cutoff: float = 0.1,
     limit: int = 20,
 ) -> Dict[str, Any]:
     """Genera y critica hipótesis de descubrimiento (conocimiento NO visto).
 
     Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta.
-    Candidatos = pares de :Entity sin arista directa que comparten >= N vecinos
-    comunes (regla estructural auditable, 100% determinista) -- familia
-    ``discovery_structural``. Cada candidato pasa por el harness
-    propose->critique->verify (``ungraph.reasoning.agentic``) con un crítico LLM
-    **obligatorio** (a diferencia de ``mine_knowledge``, aquí no hay señal de
-    co-ocurrencia textual posible por construcción -- sin LLM no hay vara real
-    que aplicar). Se persisten ambos resultados (Curated/Invalid) con
-    ``extraction_method="discovery_structural"`` para trazabilidad completa.
+    Dos fuentes de candidatos posibles (``mechanism``), **mismo gate** para ambas:
+
+    - ``"common_neighbors"`` (default): pares de :Entity sin arista directa que
+      comparten >= N vecinos comunes (regla artesanal, 100% Cypher) -- familia
+      ``discovery_structural``.
+    - ``"topological"``: mismo tipo de candidato, pero generado con
+      ``gds.nodeSimilarity`` (Jaccard real sobre vecinos compartidos, server-side
+      en Neo4j) -- familia ``discovery_topological``. Requiere el plugin GDS en
+      el servidor; si no está, devuelve ``available=False`` con el motivo (no
+      rompe, Ungraph no exige GDS).
+
+    En ambos casos, cada candidato pasa por el harness propose->critique->verify
+    (``ungraph.reasoning.agentic``) con un crítico LLM **obligatorio** (a
+    diferencia de ``mine_knowledge``, aquí no hay señal de co-ocurrencia textual
+    posible por construcción -- sin LLM no hay vara real que aplicar).
 
     Returns:
         ``{'available', 'candidates_generated', 'curated', 'invalid', 'reason'?}``.
-        ``available=False`` si no hay ``openai_api_key`` configurada.
+        ``available=False`` si no hay ``openai_api_key``, o si ``mechanism=
+        "topological"`` y GDS no está disponible en el servidor.
     """
-    from ungraph.evaluation.knowledge_discovery import find_common_neighbor_candidates
+    from ungraph.evaluation.knowledge_discovery import (
+        find_common_neighbor_candidates,
+        find_topological_candidates,
+    )
     from ungraph.utils.graph_operations import graph_session
 
     settings = get_settings()
@@ -293,15 +306,29 @@ def discover_knowledge(
                 "construcción), así que no hay vara real que aplicar."
             ),
         }
+    if mechanism not in ("common_neighbors", "topological"):
+        raise ValueError(f"mechanism inválido: {mechanism!r} (common_neighbors|topological)")
 
     db = _resolve_database(database)
     verifier = _build_discovery_verifier(settings)
 
     driver = graph_session()
     try:
-        candidates = find_common_neighbor_candidates(
-            driver, database=db, min_common_neighbors=min_common_neighbors, limit=limit
-        )
+        if mechanism == "topological":
+            candidates = find_topological_candidates(
+                driver, database=db, similarity_cutoff=similarity_cutoff, limit=limit
+            )
+            if not candidates:
+                return {
+                    "available": False,
+                    "reason": "GDS no disponible en el servidor o sin candidatos topológicos por encima del cutoff.",
+                }
+            tag_key, extraction_method, decision_prefix = "similarity", "discovery_topological", "node_similarity"
+        else:
+            candidates = find_common_neighbor_candidates(
+                driver, database=db, min_common_neighbors=min_common_neighbors, limit=limit
+            )
+            tag_key, extraction_method, decision_prefix = "common_neighbors", "discovery_structural", "common_neighbors"
     finally:
         try:
             driver.close()
@@ -312,7 +339,7 @@ def discover_knowledge(
         {
             "source_name": c["source_name"],
             "target_name": c["target_name"],
-            "tag": f"common_neighbors={c['common_neighbors']}",
+            "tag": f"{tag_key}={c[tag_key]}",
         }
         for c in candidates
     ]
@@ -320,8 +347,8 @@ def discover_knowledge(
         pairs,
         database=db,
         verifier=verifier,
-        extraction_method="discovery_structural",
-        decision_log_prefix="common_neighbors",
+        extraction_method=extraction_method,
+        decision_log_prefix=decision_prefix,
     )
     result.pop("details", None)  # discover_knowledge no expone detalle (ver tool MCP para eso)
     return result
