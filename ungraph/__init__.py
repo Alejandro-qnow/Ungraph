@@ -64,6 +64,7 @@ __all__ = [
     "discover_knowledge",
     "reason_over_graph",
     "critique_candidate_links",
+    "critique_prioritized_relations",
 
     # Clases para uso avanzado
     "IngestDocumentUseCase",
@@ -870,6 +871,20 @@ def critique_candidate_links(
     from ungraph.reasoning import critique_candidate_links as _critique_candidate_links
 
     return _critique_candidate_links(pairs, database=database)
+
+
+def critique_prioritized_relations(
+    database: Optional[str] = None,
+    *,
+    limit: int = 20,
+    exclude_entity_types: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Critica el top-K de relaciones ``Extracted`` más prometedoras (no todas). Ver ``ungraph.reasoning``."""
+    from ungraph.reasoning import critique_prioritized_relations as _critique_prioritized_relations
+
+    return _critique_prioritized_relations(
+        database=database, limit=limit, exclude_entity_types=exclude_entity_types
+    )
 
 
 def validate_topology(

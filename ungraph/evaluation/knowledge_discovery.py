@@ -20,6 +20,8 @@ from typing import Any, Dict, List
 
 from neo4j import Driver
 
+from ungraph.domain.value_objects.relation_types import STRUCTURAL_RELATION_TYPES
+
 logger = logging.getLogger(__name__)
 
 
@@ -128,6 +130,131 @@ def find_topological_candidates(
         finally:
             session.run("CALL gds.graph.drop($name)", name=graph_name)
     return out
+
+
+def _entity_bridge_scores(
+    driver: Driver,
+    *,
+    database: str,
+    exclude_entity_types: tuple = ("Person", "Location"),
+    graph_name: str = "ungraph-entity-betweenness",
+) -> Dict[str, float]:
+    """Score por entidad = span multi-documento + betweenness normalizado (GDS).
+
+    Proxy determinista de "candidata a puente inter-documento": una entidad
+    mencionada en varios ``source_document_uid`` distintos, y/o que actúa
+    estructuralmente como puente (betweenness alto), es más interesante para
+    criticar primero que una mención trivial de un solo documento. Excluye tipos
+    de entidad de bajo valor para este propósito (``Person``/``Location`` -- en
+    corpus_a, 602 de ~2100 entidades son "Person", en su mayoría autores
+    citados, no conceptos). Degrada con gracia (betweenness=0 para todas) si GDS
+    no está disponible -- el span multi-documento solo no requiere GDS.
+    """
+    span: Dict[str, int] = {}
+    with driver.session(database=database) as session:
+        rows = session.run(
+            """
+            MATCH (c:Chunk)-[:MENTIONS]->(e:Entity)
+            WHERE NOT e.type IN $excluded
+            RETURN e.name AS name, count(DISTINCT c.source_document_uid) AS span
+            """,
+            excluded=list(exclude_entity_types),
+        )
+        for rec in rows:
+            span[rec["name"]] = int(rec["span"])
+
+    betweenness: Dict[str, float] = {}
+    try:
+        with driver.session(database=database) as session:
+            session.run("RETURN gds.version() AS v").single()
+            exists = session.run(
+                "CALL gds.graph.exists($name) YIELD exists", name=graph_name
+            ).single()["exists"]
+            if exists:
+                session.run("CALL gds.graph.drop($name)", name=graph_name)
+            session.run(
+                """
+                CALL gds.graph.project(
+                    $name, 'Entity', {ALL: {type: '*', orientation: 'UNDIRECTED'}}
+                )
+                """,
+                name=graph_name,
+            )
+            try:
+                rows = session.run(
+                    """
+                    CALL gds.betweenness.stream($name)
+                    YIELD nodeId, score
+                    RETURN gds.util.asNode(nodeId).name AS name, score
+                    """,
+                    name=graph_name,
+                )
+                raw = {rec["name"]: float(rec["score"]) for rec in rows}
+                max_score = max(raw.values()) if raw else 0.0
+                if max_score > 0:
+                    betweenness = {k: v / max_score for k, v in raw.items()}
+            finally:
+                session.run("CALL gds.graph.drop($name)", name=graph_name)
+    except Exception as exc:  # noqa: BLE001 -- GDS opcional
+        logger.warning("GDS no disponible para betweenness, se usa solo span: %s", exc)
+
+    names = set(span) | set(betweenness)
+    return {n: span.get(n, 0) + betweenness.get(n, 0.0) for n in names}
+
+
+def find_priority_relations_to_critique(
+    driver: Driver,
+    *,
+    database: str = "neo4j",
+    limit: int = 20,
+    exclude_entity_types: tuple = ("Person", "Location"),
+) -> List[Dict[str, Any]]:
+    """Relaciones ``Extracted`` (sin criticar) ordenadas por prioridad de puente.
+
+    En vez de criticar TODAS las relaciones a ciegas (costoso, mayormente ruido:
+    coautores que co-ocurren, citas bibliográficas), prioriza las que conectan
+    entidades con señal real de puente inter-documento (span multi-doc +
+    betweenness). Devuelve también ``provenance_ref`` (chunk de origen) para que
+    el llamador use evidencia precisa (el chunk exacto), no una agregación amplia.
+    """
+    scores = _entity_bridge_scores(driver, database=database, exclude_entity_types=exclude_entity_types)
+    if not scores:
+        return []
+
+    out: List[Dict[str, Any]] = []
+    with driver.session(database=database) as session:
+        rows = session.run(
+            """
+            MATCH (a:Entity)-[r]->(b:Entity)
+            WHERE r.curation_state = 'Extracted'
+              AND NOT r.relation_type IN $structural_types
+              AND r.relation_id IS NOT NULL
+              AND r.provenance_ref IS NOT NULL
+            RETURN r.relation_id AS relation_id, a.name AS source_name, b.name AS target_name,
+                   r.relation_type AS relation_type, r.provenance_ref AS provenance_ref,
+                   r.extraction_method AS extraction_method, r.confidence AS confidence
+            """,
+            structural_types=list(STRUCTURAL_RELATION_TYPES),
+        )
+        for rec in rows:
+            src, tgt = rec["source_name"], rec["target_name"]
+            if src not in scores or tgt not in scores:
+                continue  # excluido por tipo de entidad (Person/Location) o sin span
+            priority = scores[src] + scores[tgt]
+            out.append(
+                {
+                    "relation_id": rec["relation_id"],
+                    "source_name": src,
+                    "target_name": tgt,
+                    "relation_type": rec["relation_type"],
+                    "provenance_ref": rec["provenance_ref"],
+                    "extraction_method": rec["extraction_method"],
+                    "confidence": rec["confidence"],
+                    "priority_score": priority,
+                }
+            )
+    out.sort(key=lambda r: r["priority_score"], reverse=True)
+    return out[:limit]
 
 
 def mentions_text_for_entity(

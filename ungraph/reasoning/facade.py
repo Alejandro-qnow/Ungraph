@@ -402,6 +402,117 @@ def critique_candidate_links(
     )
 
 
+def critique_prioritized_relations(
+    database: Optional[str] = None,
+    *,
+    limit: int = 20,
+    exclude_entity_types: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Critica las relaciones ``Extracted`` más prometedoras, no todas (costo controlado).
+
+    `mine_knowledge(inference_critique_enabled=True)` critica a ciegas; sobre un
+    grafo de cientos de relaciones, la mayoría es ruido (coautores que co-ocurren,
+    citas bibliográficas) y el costo LLM crece linealmente sin discriminar. Esta
+    función prioriza con señal determinista -- ``find_priority_relations_to_critique``
+    (span multi-documento + betweenness GDS, excluye ``Person``/``Location``) -- y
+    solo gasta crítica LLM en el top-K resultante.
+
+    A diferencia de ``discover_knowledge``/``critique_candidate_links`` (que
+    PERSISTEN una arista ``DISCOVERED_LINK`` nueva), esta función actualiza
+    in-place el ``curation_state`` de relaciones YA existentes (mismo
+    ``relation_id`` -- ``save_relations`` hace MERGE por esa clave), y usa como
+    evidencia el chunk EXACTO de origen (``provenance_ref``), no una agregación
+    amplia de menciones -- evidencia más precisa que la disponible para candidatos
+    de descubrimiento.
+
+    Returns:
+        ``{'available', 'candidates_considered', 'curated', 'invalid', 'details'}``.
+        ``available=False`` si no hay ``openai_api_key``.
+    """
+    from ungraph.domain.entities.relation import Relation
+    from ungraph.evaluation.cognitive_eval import CandidateFact, EvidenceIndex
+    from ungraph.evaluation.knowledge_discovery import find_priority_relations_to_critique
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
+    from ungraph.utils.graph_operations import graph_session
+
+    settings = get_settings()
+    if not getattr(settings, "openai_api_key", None):
+        return {
+            "available": False,
+            "reason": "critique_prioritized_relations requiere openai_api_key (crítico LLM obligatorio).",
+        }
+
+    db = _resolve_database(database)
+    verifier = _build_discovery_verifier(settings)
+    excluded_types = tuple(exclude_entity_types) if exclude_entity_types else ("Person", "Location")
+
+    driver = graph_session()
+    try:
+        candidates = find_priority_relations_to_critique(
+            driver, database=db, limit=limit, exclude_entity_types=excluded_types
+        )
+        repo = Neo4jChunkRepository(database=db)
+        try:
+            relations: list = []
+            for cand in candidates:
+                chunk = repo.find_by_id(cand["provenance_ref"])
+                chunk_text = chunk.page_content if chunk is not None else ""
+                evidence = EvidenceIndex.from_text(chunk_text)
+                candidate_fact = CandidateFact(
+                    subject=cand["source_name"],
+                    object=cand["target_name"],
+                    predicate_hint=cand["relation_type"],
+                )
+                outcome = verifier(candidate_fact, evidence)
+                relations.append(
+                    Relation(
+                        id=cand["relation_id"],
+                        source_entity_id=f"entity_{cand['source_name']}",
+                        target_entity_id=f"entity_{cand['target_name']}",
+                        relation_type=cand["relation_type"],
+                        confidence=outcome.score,
+                        provenance_ref=cand["provenance_ref"],
+                        extraction_method=cand.get("extraction_method") or "unknown",
+                        decision_log_id="priority_critique",
+                        source_entity_name=cand["source_name"],
+                        target_entity_name=cand["target_name"],
+                        curation_state=outcome.decision,
+                    )
+                )
+            if relations:
+                repo.save_relations(relations)
+        finally:
+            if hasattr(repo, "close"):
+                repo.close()
+    finally:
+        try:
+            driver.close()
+        except Exception:
+            pass
+
+    curated = sum(1 for r in relations if r.curation_state == "Curated")
+    invalid = sum(1 for r in relations if r.curation_state == "Invalid")
+    return {
+        "available": True,
+        "candidates_considered": len(candidates),
+        "curated": curated,
+        "invalid": invalid,
+        "details": [
+            {
+                "relation_id": r.id,
+                "source": r.source_entity_name,
+                "target": r.target_entity_name,
+                "relation_type": r.relation_type,
+                "curation_state": r.curation_state,
+                "confidence": r.confidence,
+            }
+            for r in relations
+        ],
+    }
+
+
 def reason_over_graph(
     source_entity: str,
     target_entity: str,
