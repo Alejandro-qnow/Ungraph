@@ -153,4 +153,17 @@ class ChunkRepository(ABC):
         """
         pass
 
+    def save_hypothetical_questions(self, chunk_id: str, questions: List[str]) -> None:
+        """
+        Persiste preguntas hipotéticas (patrón ``HYPOTHETICAL_QUESTIONS`` de
+        ``predefined_patterns.py``): nodo ``Question`` con relación
+        ``HAS_QUESTION`` hacia el ``Chunk`` que las respondería.
+
+        Opcional (no ``@abstractmethod``, igual que ``save_with_pattern``):
+        no todas las implementaciones necesitan soportarlo. Default: no-op.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} no implementa save_hypothetical_questions()"
+        )
+
 

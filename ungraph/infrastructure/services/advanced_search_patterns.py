@@ -27,15 +27,21 @@ class AdvancedSearchPatterns:
     ) -> Tuple[str, Dict[str, Any]]:
         """
         Graph-Enhanced Vector Search: Combina búsqueda vectorial con traversal del grafo.
-        
+
         Requiere: ungraph[gds] y entidades extraídas en el grafo.
-        
+
         Cómo funciona:
         1. Busca chunks similares usando embeddings
         2. Extrae entidades mencionadas en esos chunks
         3. Hace traversal del grafo desde esas entidades
         4. Retorna contexto enriquecido
-        
+
+        Cuándo usar: la pregunta es semántica (no coincide léxicamente) pero
+        se beneficia de contexto estructural vía entidades compartidas (ej.
+        "¿qué más se dice sobre las organizaciones mencionadas aquí?").
+        Cuándo NO usar: si no hay entidades extraídas en el grafo (``inference_mode=none``),
+        este patrón degrada a vector search simple sin aportar nada adicional.
+
         Args:
             query_text: Texto a buscar (para full-text search)
             query_vector: Vector de embedding de la query
@@ -133,7 +139,12 @@ class AdvancedSearchPatterns:
         
         Similar a Community Summary pero optimizado para comunidades más pequeñas.
         No requiere GDS, usa traversal básico de Cypher.
-        
+
+        Cuándo usar: corpus pequeños/medianos donde no se justifica correr
+        Louvain/Leiden (GDS) y basta con traversal de vecindad directa desde
+        el chunk central. Si el corpus requiere comunidades globales (no solo
+        vecindad local), usar ``global_community_summary_retriever`` en su lugar.
+
         Args:
             query_text: Texto a buscar
             limit: Número máximo de resultados
@@ -208,13 +219,21 @@ class AdvancedSearchPatterns:
         algorithm: str = "louvain"
     ) -> Tuple[str, Dict[str, Any]]:
         """
-        Community Summary Retriever usando Graph Data Science (GDS).
-        
+        [FALLBACK sin LLM] Community Summary Retriever usando Graph Data Science (GDS).
+
         Requiere: ungraph[gds] y Neo4j GDS plugin instalado.
-        
+
         Usa algoritmos de detección de comunidades (Louvain, Leiden) para encontrar
-        comunidades de chunks relacionados y generar resúmenes.
-        
+        comunidades de chunks relacionados. El "resumen" aquí es una
+        **concatenación de texto crudo** (``reduce`` sobre ``page_content``),
+        no un resumen generado por LLM -- es rápido y gratis, pero no es el
+        patrón "Global Community Summary Retriever" completo de graphrag.com.
+
+        Cuándo usar: dev/debug, o cuando no se quiere pagar el coste de LLM
+        en indexación. Para producción / paper, usar
+        ``global_community_summary_retriever`` (requiere haber corrido
+        ``GDSService.generate_community_summaries`` una vez sobre el corpus).
+
         Args:
             query_text: Texto a buscar
             limit: Número máximo de resultados
@@ -292,6 +311,102 @@ class AdvancedSearchPatterns:
             "min_community_size": min_community_size
         }
 
+    @staticmethod
+    def global_community_summary_retriever(
+        query_text: str,
+        limit: int = 5,
+    ) -> Tuple[str, Dict[str, Any]]:
+        """
+        Global Community Summary Retriever (patrón completo, con resumen LLM precomputado).
 
+        Requiere: ``GDSService.detect_communities()`` + ``GDSService.generate_community_summaries()``
+        ya ejecutados sobre el corpus (indexación), de modo que exista un nodo
+        ``:Community {community_id, summary}`` por comunidad.
 
+        A diferencia de ``community_summary_retriever_gds`` (fallback que
+        concatena texto crudo en cada query), este patrón solo lee el
+        resumen ya generado -- es la versión barata en tiempo de query y
+        cara en tiempo de indexación, que es como graphrag.com describe el
+        patrón "Global Community Summary Retriever".
+
+        Cuándo usar: preguntas que piden una visión agregada/temática
+        ("¿de qué trata este corpus en general?") más que un hecho puntual.
+        Cuándo NO usar: si el corpus cambia con frecuencia y no se puede
+        re-generar resúmenes periódicamente, el ``summary`` queda obsoleto
+        (usar el fallback mientras tanto).
+
+        Args:
+            query_text: Texto a buscar (fulltext) para encontrar el chunk/comunidad central.
+            limit: Número máximo de resultados.
+
+        Returns:
+            Tuple de (query_cypher, parameters_dict)
+        """
+        query = """
+        CALL db.index.fulltext.queryNodes("chunk_content", $query_text)
+        YIELD node as central_node, score
+
+        MATCH (central_node:Chunk)-[:IN_COMMUNITY]->(community:Community)
+
+        RETURN {
+            central_content: central_node.page_content,
+            central_chunk_id: central_node.chunk_id,
+            central_score: score,
+            community_id: community.community_id,
+            community_size: community.size,
+            community_summary: community.summary
+        } as result
+        ORDER BY score DESC
+        LIMIT $limit
+        """
+
+        return query, {
+            "query_text": query_text,
+            "limit": limit,
+        }
+
+    @staticmethod
+    def hypothetical_question_retriever(
+        query_text: str,
+        limit: int = 5,
+    ) -> Tuple[str, Dict[str, Any]]:
+        """
+        Hypothetical Question Retriever: busca por similitud full-text contra
+        preguntas hipotéticas YA persistidas (patrón ``HYPOTHETICAL_QUESTIONS``
+        de ``predefined_patterns.py``), no contra el contenido del chunk.
+
+        Requiere: ``scripts/enrich_hypothetical_questions.py`` corrido sobre
+        el corpus (nodos ``:Question`` con ``HAS_QUESTION`` hacia ``:Chunk``,
+        índice fulltext ``question_text`` sobre ``Question.text``).
+
+        Cuándo usar: la query se parece más a una pregunta de usuario que al
+        texto fuente (baja similitud léxica/semántica directa contra el
+        chunk, pero alta contra la pregunta que ese chunk respondería).
+        Cuándo NO usar: si no se ha corrido el enrichment, no hay ``:Question``
+        y el fulltext query simplemente no devuelve resultados.
+
+        Args:
+            query_text: Pregunta del usuario (texto a buscar contra Question.text).
+            limit: Número máximo de resultados.
+
+        Returns:
+            Tuple de (query_cypher, parameters_dict)
+        """
+        query = """
+        CALL db.index.fulltext.queryNodes("question_text", $query_text)
+        YIELD node AS question, score
+        MATCH (question:Question)-[:HAS_QUESTION]->(chunk:Chunk)
+        RETURN {
+            question: question.text,
+            chunk_id: chunk.chunk_id,
+            chunk_content: chunk.page_content,
+            score: score
+        } AS result
+        ORDER BY score DESC
+        LIMIT $limit
+        """
+        return query, {
+            "query_text": query_text,
+            "limit": limit,
+        }
 

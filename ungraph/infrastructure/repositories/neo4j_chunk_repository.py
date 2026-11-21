@@ -672,7 +672,33 @@ class Neo4jChunkRepository(ChunkRepository):
         RETURN count(r) AS created
         """
         return list(tx.run(query, relations=relations))
-    
+
+    def save_hypothetical_questions(self, chunk_id: str, questions: List[str]) -> None:
+        """
+        Persiste preguntas hipotéticas para un chunk (patrón
+        ``HYPOTHETICAL_QUESTIONS`` de ``predefined_patterns.py``):
+        ``(Question)-[:HAS_QUESTION]->(Chunk)``, misma dirección que
+        graphrag.com (la pregunta apunta al chunk que la respondería).
+        """
+        if not questions:
+            return
+        driver = self._get_driver()
+        try:
+            with driver.session(database=self.database) as session:
+                session.run(
+                    """
+                    MATCH (c:Chunk {chunk_id: $chunk_id})
+                    UNWIND $questions AS q
+                    MERGE (question:Question {text: q})
+                    MERGE (question)-[:HAS_QUESTION]->(c)
+                    """,
+                    chunk_id=chunk_id,
+                    questions=questions,
+                )
+        except ClientError as e:
+            logger.error(f"Error saving hypothetical questions for {chunk_id}: {e}", exc_info=True)
+            raise
+
     def close(self) -> None:
         """Cierra la conexión a Neo4j."""
         if self._driver:
