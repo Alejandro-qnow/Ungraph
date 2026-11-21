@@ -148,7 +148,10 @@ class GraphPattern:
         relationship_definitions: Lista de definiciones de relaciones
         cypher_template: Template Cypher opcional para persistencia
         search_patterns: Lista de patrones de búsqueda asociados
-    
+        ingestable: Si False, el patrón es descriptivo de una forma de
+            grafo producida por otro proceso (no por la ingesta misma) y
+            no debe pasarse como ``pattern=`` al ingerir documentos.
+
     Example:
         >>> pattern = GraphPattern(
         ...     name="FILE_PAGE_CHUNK",
@@ -163,6 +166,12 @@ class GraphPattern:
     relationship_definitions: List[RelationshipDefinition]
     cypher_template: Optional[str] = None
     search_patterns: List[str] = field(default_factory=list)
+    # Si False, el patrón describe una forma de grafo producida por otro
+    # proceso (p. ej. Inference + GDS) y no debe usarse como ``pattern=``
+    # al persistir chunks durante la ingesta -- ``save_with_pattern``
+    # generaría un MERGE sin sentido a partir de propiedades de ``Chunk``
+    # que no coinciden con el esquema declarado.
+    ingestable: bool = True
     
     def __post_init__(self):
         """Valida que el GraphPattern sea correcto."""
