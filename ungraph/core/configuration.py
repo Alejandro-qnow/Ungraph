@@ -56,7 +56,7 @@ Example programmatic configuration:
 from dotenv import load_dotenv, find_dotenv
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional, Dict, Any, Literal
+from typing import Optional, Dict, Any, Literal, List
 import os
 from pathlib import Path
 
@@ -92,6 +92,7 @@ class Settings(BaseSettings):
         case_sensitive=False,  # Allow case-insensitive env vars
         env_file='.env',
         env_file_encoding='utf-8',
+        extra='ignore',  # host apps (e.g. Construct) share the process env/.env; their own vars aren't ours to validate
     )
     
     # Ollama Configuration
@@ -172,9 +173,17 @@ class Settings(BaseSettings):
     inference_mode: str = Field(
         default="ner",
         description=(
-            "Inference mode: 'ner' (spaCy NER), 'pattern' (symbolic lexical), "
-            "'llm' (OpenAI), or 'hybrid' (planned)"
+            "Inference mode: 'ner' (spaCy NER, tipos fijos), 'pattern' (symbolic lexical), "
+            "'gliner' (NER zero-shot, tipos de entidad arbitrarios vía labels; requiere "
+            "ungraph[infer-gliner]), 'llm' (OpenAI), or 'hybrid' (planned)"
         )
+    )
+    inference_gliner_labels: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Tipos de entidad a buscar cuando inference_mode='gliner' (zero-shot). "
+            "Si None, usa DEFAULT_LABELS de GlinerInferenceService (genéricos)."
+        ),
     )
     inference_model_budget: Literal["economy", "balanced", "quality"] = Field(
         default="balanced",
