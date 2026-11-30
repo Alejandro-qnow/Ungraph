@@ -47,19 +47,25 @@ class Neo4jIndexService(IndexService):
     ) -> None:
         """
         Crea un índice vectorial en Neo4j.
-        
-        Basado en setup_advanced_indexes del notebook.
+
+        DDL nativa (`CREATE VECTOR INDEX`) en vez del procedimiento
+        `db.index.vector.createNodeIndex`: ese procedimiento fue retirado en
+        Neo4j 5.13+ (confirmado contra Neo4j Kernel 2026.10.1, que ya no lo
+        registra -- `Neo.ClientError.Procedure.ProcedureNotFound`). La nueva
+        sintaxis es idempotente (`IF NOT EXISTS`), así que ya no hace falta
+        distinguir "ya existe" de un error real.
         """
         query = f"""
-        CALL db.index.vector.createNodeIndex(
-            '{index_name}',
-            '{node_label}',
-            '{property_name}',
-            {dimensions},
-            'cosine'
-        )
+        CREATE VECTOR INDEX {index_name} IF NOT EXISTS
+        FOR (n:{node_label}) ON (n.{property_name})
+        OPTIONS {{
+            indexConfig: {{
+                `vector.dimensions`: {dimensions},
+                `vector.similarity_function`: 'cosine'
+            }}
+        }}
         """
-        
+
         driver = self._get_driver()
         try:
             with driver.session(database=self.database) as session:
@@ -76,17 +82,11 @@ class Neo4jIndexService(IndexService):
                         session.execute_write(lambda tx: tx.run(query))
                         logger.info(f"Vector index '{index_name}' created successfully in fallback DB '{fallback_db}'")
                 except Exception as e2:
-                    msg2 = str(e2)
-                    if "EquivalentSchemaRuleAlreadyExistsException" in msg2 or "equivalent index" in msg2 or "An equivalent index already exists" in msg2:
-                        logger.info(f"Vector index '{index_name}' already exists in fallback DB '{fallback_db}'")
-                    else:
-                        logger.error(f"Error creating vector index in fallback DB '{fallback_db}': {e2}")
-                        raise
-            else:
-                if "An equivalent index already exists" not in msg:
-                    logger.error(f"Error creating vector index: {e}")
+                    logger.error(f"Error creating vector index in fallback DB '{fallback_db}': {e2}")
                     raise
-                logger.info(f"Vector index '{index_name}' already exists")
+            else:
+                logger.error(f"Error creating vector index: {e}")
+                raise
     
     def setup_fulltext_index(
         self,
@@ -186,6 +186,16 @@ class Neo4jIndexService(IndexService):
             "Chunk",
             "source_document_uid",
         )
+
+        # Sin este índice, save_facts/save_relations hacen MATCH (Entity {name: ...})
+        # con table scan completo por cada fact/relación -- O(n_entities) por lookup,
+        # cuadrático en corpus con miles de relaciones (detectado corriendo el Diseño D
+        # con inference=pattern, que genera muchas más relaciones que ner/llm).
+        self.setup_regular_index(
+            "entity_name_idx",
+            "Entity",
+            "name",
+        )
         
         # Índice vectorial para embeddings
         self.setup_vector_index(
@@ -254,6 +264,7 @@ class Neo4jIndexService(IndexService):
             "chunk_content",     # Full-text index
             "chunk_consecutive_idx",  # Regular index
             "chunk_source_document_uid_idx",
+            "entity_name_idx",
         ]
         
         for index_name in indexes_to_drop:
