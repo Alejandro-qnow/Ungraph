@@ -1,6 +1,6 @@
 [project]
 name = "ungraph"
-version = "0.1.5"
+version = "0.1.6"
 description = "Python framework for building Knowledge Graphs from unstructured text using Neo4j Cypher (property-graph query language), with alignment toward ISO GQL standards"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -68,6 +68,14 @@ infer-all = [
     "ungraph[infer-en,infer-es]",
 ]
 
+# Inference con GLiNER (NER zero-shot, tipos de entidad arbitrarios vía prompt de labels).
+# Family comparable a "ner" (spaCy, tipos fijos) y "llm" (flexible, caro): GLiNER cubre
+# el punto intermedio -- flexible como LLM, eficiente como NER tradicional.
+# Ver https://graphrag.com/reference/preparation/ner/ (sección GliNER).
+infer-gliner = [
+    "gliner>=0.2.13",
+]
+
 # Graph Data Science - Para funcionalidades avanzadas de análisis de grafos
 gds = [
     "graphdatascience>=1.18",
@@ -133,14 +141,14 @@ docs = [
 
 # Experimentos: DoE (doekit) + tracing opcional (opik)
 experiments = [
-    "doekit>=0.7.1",
+    "doekit[bo,export,plot,report]>=0.9.1",
     "opik>=1.9.66",
     "pyyaml>=6.0",
 ]
 
 # Todas las extensiones
 all = [
-    "ungraph[gds,ynet,dev,experiments,infer-all,cli,tabular]",
+    "ungraph[gds,ynet,dev,experiments,infer-all,infer-gliner,cli,tabular]",
 ]
 eval = [
     "deepeval>=3.9.9",
@@ -160,6 +168,21 @@ exclude = [
     "ungraph/data",
     "ungraph/scripts",
     "ungraph/main.py",
+]
+
+# Hatchling arma el sdist con TODO lo trackeado por git si no se restringe --
+# docs/, article/, benchmarks/, reports/, agent/, mcp_servers/, report-ui/ y
+# los _crawl_*/ nunca deben salir del repo local (ver .gitignore e incidente
+# 2026-11-30). Mismo alcance que el wheel: solo el paquete instalable.
+[tool.hatch.build.targets.sdist]
+include = ["/ungraph/**", "/README.md", "/LICENSE", "/pyproject.toml"]
+exclude = [
+    "ungraph/notebooks",
+    "ungraph/pipelines",
+    "ungraph/data",
+    "ungraph/scripts",
+    "ungraph/main.py",
+    "/.gitignore",
 ]
 
 # Configuración para TestPyPI
