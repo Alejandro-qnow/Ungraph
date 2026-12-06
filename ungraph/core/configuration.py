@@ -53,7 +53,7 @@ Example programmatic configuration:
     )
 """
 
-from dotenv import load_dotenv, find_dotenv
+from dotenv import dotenv_values, find_dotenv, load_dotenv
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional, Dict, Any, Literal, List
@@ -61,23 +61,63 @@ import os
 from pathlib import Path
 
 
-# Load environment variables from .env file(s)
-load_dotenv(find_dotenv())
-# .env junto al paquete ungraph/ (útil si el CWD es la raíz del repo y el archivo vive en ungraph/.env)
-_pkg_dotenv = Path(__file__).resolve().parent.parent / ".env"
-if _pkg_dotenv.is_file():
-    load_dotenv(_pkg_dotenv, override=False)
+# Ungraph es una librería: importarla no escribe en el entorno de quien la usa.
+# Hasta 0.1.6 este módulo hacía `load_dotenv(find_dotenv())` al importarse: buscaba hacia
+# arriba desde la carpeta del paquete (dentro del venv del proyecto anfitrión), cargaba
+# TODAS las variables de ese `.env` en `os.environ` y además el `ungraph/.env` del
+# checkout. Ahora:
+# - las lecturas de Ungraph usan `_env()`: el entorno del proceso y, si falta, el `.env`
+#   del directorio de trabajo, leído sin tocar `os.environ` (como el `env_file` de Settings);
+# - cargar `.env` en el entorno es decisión de la aplicación: el CLI llama `load_dotenv_files()`.
+_PKG_DOTENV = Path(__file__).resolve().parent.parent / ".env"
+
+
+def _dotenv_disabled() -> bool:
+    """`PYTHON_DOTENV_DISABLED` (interruptor de python-dotenv) también apaga la lectura."""
+    return os.environ.get("PYTHON_DOTENV_DISABLED", "").strip().casefold() in {"1", "true", "t", "yes", "y"}
+
+
+def _project_dotenv() -> Dict[str, str]:
+    """El `.env` del proyecto que usa Ungraph (desde el directorio de trabajo), sin escribirlo."""
+    if _dotenv_disabled():
+        return {}
+    path = find_dotenv(usecwd=True)
+    if not path:
+        return {}
+    return {k: v for k, v in dotenv_values(path).items() if v is not None}
+
+
+def _env(name: str) -> Optional[str]:
+    """Variable del proceso; si no está definida, la del `.env` del proyecto. Nunca escribe."""
+    if name in os.environ:
+        return os.environ[name]
+    return _project_dotenv().get(name)
+
+
+def load_dotenv_files(*, package_dotenv: bool = True, override: bool = False) -> None:
+    """Para aplicaciones (el CLI, servidores MCP, scripts propios): carga en `os.environ` el
+    `.env` del directorio de trabajo y, si existe, `ungraph/.env` del checkout (nunca viaja
+    en la wheel). Una librería que importa Ungraph no debería llamarla."""
+    path = find_dotenv(usecwd=True)
+    if path:
+        load_dotenv(path, override=override)
+    if package_dotenv and _PKG_DOTENV.is_file():
+        load_dotenv(_PKG_DOTENV, override=False)
 
 
 def reload_dotenv_files(*, package_overrides: bool = False) -> None:
     """
-    Vuelve a leer `.env` (directorio de trabajo y, si existe, `ungraph/.env`).
+    Vuelve a leer `.env` (directorio de trabajo y, si existe, `ungraph/.env`) en el entorno.
     Con ``package_overrides=False`` (por defecto), las claves ya definidas por el
-    primer archivo no se sobreescriben por el segundo.
+    primer archivo no se sobreescriben por el segundo. Uso: CLI (`ungraph setup`).
     """
-    load_dotenv(find_dotenv(), override=True)
-    if _pkg_dotenv.is_file():
-        load_dotenv(_pkg_dotenv, override=package_overrides)
+    path = find_dotenv(usecwd=True)
+    if path:
+        load_dotenv(path, override=True)
+    if _PKG_DOTENV.is_file():
+        load_dotenv(_PKG_DOTENV, override=package_overrides)
+
+
 class Settings(BaseSettings):
     """
     Application settings loaded from environment variables.
@@ -313,16 +353,16 @@ class Settings(BaseSettings):
         Compatibilidad con variables sin prefijo UNGRAPH_ (NEO4J_URI, NEO4J_PASSWORD, …)
         tal como en CI, docker-compose y muchos .env existentes.
         """
-        uri = self.neo4j_uri or os.environ.get("NEO4J_URI")
-        pwd = self.neo4j_password or os.environ.get("NEO4J_PASSWORD")
+        uri = self.neo4j_uri or _env("NEO4J_URI")
+        pwd = self.neo4j_password or _env("NEO4J_PASSWORD")
         user = self.neo4j_user
-        if not os.environ.get("UNGRAPH_NEO4J_USER") and os.environ.get("NEO4J_USER"):
-            user = os.environ["NEO4J_USER"]
+        if not _env("UNGRAPH_NEO4J_USER") and _env("NEO4J_USER"):
+            user = _env("NEO4J_USER")
         db = self.neo4j_database
-        if not os.environ.get("UNGRAPH_NEO4J_DATABASE"):
+        if not _env("UNGRAPH_NEO4J_DATABASE"):
             db = (
-                os.environ.get("NEO4J_DB")
-                or os.environ.get("NEO4J_DATABASE")
+                _env("NEO4J_DB")
+                or _env("NEO4J_DATABASE")
                 or db
             )
         object.__setattr__(self, "neo4j_uri", uri)
@@ -340,19 +380,19 @@ class Settings(BaseSettings):
         raw_key = self.openai_api_key
         if raw_key is not None and not str(raw_key).strip():
             raw_key = None
-        key = raw_key or os.environ.get("OPENAI_API_KEY")
+        key = raw_key or _env("OPENAI_API_KEY")
 
         base = self.openai_base_url
         if base is not None and not str(base).strip():
             base = None
-        if not base and not os.environ.get("UNGRAPH_OPENAI_BASE_URL"):
-            env_b = os.environ.get("OPENAI_BASE_URL")
+        if not base and not _env("UNGRAPH_OPENAI_BASE_URL"):
+            env_b = _env("OPENAI_BASE_URL")
             if env_b and str(env_b).strip():
                 base = str(env_b).strip()
 
         model = self.openai_model
-        if not os.environ.get("UNGRAPH_OPENAI_MODEL"):
-            env_m = os.environ.get("OPENAI_MODEL")
+        if not _env("UNGRAPH_OPENAI_MODEL"):
+            env_m = _env("OPENAI_MODEL")
             if env_m and str(env_m).strip():
                 model = str(env_m).strip()
 
@@ -364,8 +404,8 @@ class Settings(BaseSettings):
         if ext_raw is not None and not str(ext_raw).strip():
             ext_raw = None
         ext = ext_raw
-        if not ext and not os.environ.get("UNGRAPH_OPENAI_MODEL_INFERENCE_EXTRACTION"):
-            env_e = os.environ.get("OPENAI_MODEL_INFERENCE_EXTRACTION")
+        if not ext and not _env("UNGRAPH_OPENAI_MODEL_INFERENCE_EXTRACTION"):
+            env_e = _env("OPENAI_MODEL_INFERENCE_EXTRACTION")
             if env_e and str(env_e).strip():
                 ext = str(env_e).strip()
         object.__setattr__(self, "openai_model_inference_extraction", ext)
@@ -374,8 +414,8 @@ class Settings(BaseSettings):
         if ctx_raw is not None and not str(ctx_raw).strip():
             ctx_raw = None
         ctx = ctx_raw
-        if not ctx and not os.environ.get("UNGRAPH_OPENAI_MODEL_INFERENCE_CONTEXT"):
-            env_c = os.environ.get("OPENAI_MODEL_INFERENCE_CONTEXT")
+        if not ctx and not _env("UNGRAPH_OPENAI_MODEL_INFERENCE_CONTEXT"):
+            env_c = _env("OPENAI_MODEL_INFERENCE_CONTEXT")
             if env_c and str(env_c).strip():
                 ctx = str(env_c).strip()
         object.__setattr__(self, "openai_model_inference_context", ctx)
@@ -384,8 +424,8 @@ class Settings(BaseSettings):
         if dq_raw is not None and not str(dq_raw).strip():
             dq_raw = None
         dq = dq_raw
-        if not dq and not os.environ.get("UNGRAPH_OPENAI_MODEL_INFERENCE_DOMAIN_QUESTIONS"):
-            env_dq = os.environ.get("OPENAI_MODEL_INFERENCE_DOMAIN_QUESTIONS")
+        if not dq and not _env("UNGRAPH_OPENAI_MODEL_INFERENCE_DOMAIN_QUESTIONS"):
+            env_dq = _env("OPENAI_MODEL_INFERENCE_DOMAIN_QUESTIONS")
             if env_dq and str(env_dq).strip():
                 dq = str(env_dq).strip()
         object.__setattr__(self, "openai_model_inference_domain_questions", dq)

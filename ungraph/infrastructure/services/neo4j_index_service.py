@@ -11,6 +11,7 @@ from neo4j import GraphDatabase
 
 from ungraph.domain.services.index_service import IndexService
 from ungraph.utils.graph_operations import graph_session
+from ungraph.core.configuration import _env
 
 logger = logging.getLogger(__name__) 
 
@@ -75,7 +76,7 @@ class Neo4jIndexService(IndexService):
             msg = str(e)
             # Fallback to default DB if the configured DB does not exist
             if "DatabaseNotFound" in msg or "graph reference" in msg:
-                fallback_db = os.environ.get("NEO4J_DB", "neo4j")
+                fallback_db = _env("NEO4J_DB") or "neo4j"
                 logger.warning(f"Database '{self.database}' not found; falling back to '{fallback_db}' for vector index creation")
                 try:
                     with driver.session(database=fallback_db) as session:
@@ -120,7 +121,7 @@ class Neo4jIndexService(IndexService):
         except Exception as e:
             msg = str(e)
             if "DatabaseNotFound" in msg or "graph reference" in msg:
-                fallback_db = os.environ.get("NEO4J_DB", "neo4j")
+                fallback_db = _env("NEO4J_DB") or "neo4j"
                 logger.warning(f"Database '{self.database}' not found; falling back to '{fallback_db}' for full-text index creation")
                 try:
                     with driver.session(database=fallback_db) as session:
@@ -156,7 +157,7 @@ class Neo4jIndexService(IndexService):
         except Exception as e:
             msg = str(e)
             if "DatabaseNotFound" in msg or "graph reference" in msg:
-                fallback_db = os.environ.get("NEO4J_DB", "neo4j")
+                fallback_db = _env("NEO4J_DB") or "neo4j"
                 logger.warning(f"Database '{self.database}' not found; falling back to '{fallback_db}' for regular index creation")
                 try:
                     with driver.session(database=fallback_db) as session:
