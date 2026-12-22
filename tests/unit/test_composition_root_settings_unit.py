@@ -112,7 +112,9 @@ def test_knowledge_mining_verifier_enabled_builds_deterministic_verifier_without
     """inference_critique_enabled=True sin openai_api_key: verifier deterministo (sin FactCritic LLM)."""
     from ungraph.application.dependencies import create_knowledge_mining_use_case
 
-    configure(inference_mode="pattern", inference_critique_enabled=True, openai_api_key=None)
+    configure(
+        inference_mode="pattern", inference_critique_enabled=True, openai_api_key=None
+    )
     with (
         patch(
             "ungraph.application.dependencies.Neo4jChunkRepository",

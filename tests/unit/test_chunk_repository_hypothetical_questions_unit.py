@@ -8,7 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from ungraph.domain.repositories.chunk_repository import ChunkRepository
-from ungraph.infrastructure.repositories.neo4j_chunk_repository import Neo4jChunkRepository
+from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+    Neo4jChunkRepository,
+)
 
 pytestmark = pytest.mark.unit
 

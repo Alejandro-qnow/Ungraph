@@ -32,8 +32,20 @@ MODEL = "all-MiniLM-L6-v2"
 
 def _doc() -> DataObjectDocument:
     blocks = [
-        Block("b0", BlockKind.PARAGRAPH, "Support vector machines classify data.", page=1, order=0),
-        Block("b1", BlockKind.PARAGRAPH, "Quantum kernels map to Hilbert space.", page=2, order=1),
+        Block(
+            "b0",
+            BlockKind.PARAGRAPH,
+            "Support vector machines classify data.",
+            page=1,
+            order=0,
+        ),
+        Block(
+            "b1",
+            BlockKind.PARAGRAPH,
+            "Quantum kernels map to Hilbert space.",
+            page=2,
+            order=1,
+        ),
     ]
     return DataObjectDocument(
         doc_id="paperX",
@@ -52,7 +64,11 @@ def _chunks_from(dod: DataObjectDocument) -> list[Chunk]:
         ch = Chunk(
             id=f"vol-uuid-{i}",  # id volátil (uuid); el snapshot NO debe depender de él
             page_content=p.text,
-            metadata={"char_start": p.char_start, "char_end": p.char_end, "page_number": p.page_start},
+            metadata={
+                "char_start": p.char_start,
+                "char_end": p.char_end,
+                "page_number": p.page_start,
+            },
             chunk_id_consecutive=i,
             embeddings=[float(i), float(i) + 0.5],
             embeddings_dimensions=2,
@@ -105,7 +121,12 @@ def test_capture_then_rebuild_roundtrip_preserves_embeddings_and_provenance():
     assert dod2.quality["chunking_quality_score"] == 0.9
 
     r_chunks, r_facts, r_relations = build_ingestibles_from_snapshot(
-        dod2, family="llm", model=MODEL, strategy="block", chunk_size=1000, chunk_overlap=200
+        dod2,
+        family="llm",
+        model=MODEL,
+        strategy="block",
+        chunk_size=1000,
+        chunk_overlap=200,
     )
 
     # Embeddings re-adjuntados por char span (no recomputados).
@@ -114,7 +135,10 @@ def test_capture_then_rebuild_roundtrip_preserves_embeddings_and_provenance():
     assert r_chunks[0].embedding_encoder_info == "sbert-test"
 
     # Chunk id determinista (no el uuid original).
-    assert r_chunks[0].id == f"paperX::{r_chunks[0].metadata['char_start']}-{r_chunks[0].metadata['char_end']}"
+    assert (
+        r_chunks[0].id
+        == f"paperX::{r_chunks[0].metadata['char_start']}-{r_chunks[0].metadata['char_end']}"
+    )
 
     # Fact re-vinculado al NUEVO chunk id por char span; subject = chunk (MENTIONS).
     assert len(r_facts) == 1
@@ -154,8 +178,14 @@ def test_self_relation_and_empty_object_skipped():
         target_entity_name="different",
     )
     capture_layers(
-        dod, model=MODEL, strategy="block", chunk_size=1000, chunk_overlap=0,
-        family="ner", chunks=chunks, relations=[self_rel],
+        dod,
+        model=MODEL,
+        strategy="block",
+        chunk_size=1000,
+        chunk_overlap=0,
+        family="ner",
+        chunks=chunks,
+        relations=[self_rel],
     )
     # Fuerza que subject==object en el snapshot para probar el skip en la reconstrucción.
     dod.get_inference("ner").relations[0].object = "same"

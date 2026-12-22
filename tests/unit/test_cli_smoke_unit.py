@@ -30,7 +30,11 @@ runner = CliRunner()
 def test_cli_help_exits_zero(args: list[str]) -> None:
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
-    assert "Usage" in result.output or "help" in result.output.lower() or len(result.output) > 0
+    assert (
+        "Usage" in result.output
+        or "help" in result.output.lower()
+        or len(result.output) > 0
+    )
 
 
 @pytest.mark.unit

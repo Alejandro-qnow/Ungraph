@@ -15,18 +15,18 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize(
     "name",
     [
-        "2404.16130",   # id arXiv (sin letras)
-        "1 Million",    # cantidad
-        "1,000",        # numérico con coma
-        "2022",         # año
-        "two",          # palabra-número
-        "First",        # ordinal
-        "3rd",          # ordinal numérico
-        "10%",          # porcentaje
-        "##",           # artefacto markdown
-        "---",          # solo símbolos
-        "A",            # demasiado corto
-        "   ",          # vacío
+        "2404.16130",  # id arXiv (sin letras)
+        "1 Million",  # cantidad
+        "1,000",  # numérico con coma
+        "2022",  # año
+        "two",  # palabra-número
+        "First",  # ordinal
+        "3rd",  # ordinal numérico
+        "10%",  # porcentaje
+        "##",  # artefacto markdown
+        "---",  # solo símbolos
+        "A",  # demasiado corto
+        "   ",  # vacío
     ],
 )
 def test_low_value_names_are_noise(name: str) -> None:
@@ -39,11 +39,11 @@ def test_low_value_names_are_noise(name: str) -> None:
         "GraphRAG",
         "RAG",
         "LLM",
-        "GPT-4",                        # letra + número → válido
+        "GPT-4",  # letra + número → válido
         "Query-Focused Summarization",
-        "Darren Edge",                  # persona
+        "Darren Edge",  # persona
         "Neo4j",
-        "Section 3",                    # token no numérico presente
+        "Section 3",  # token no numérico presente
         "COVID-19",
     ],
 )

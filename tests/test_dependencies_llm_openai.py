@@ -6,7 +6,10 @@ import os
 
 import pytest
 
-from ungraph.application.dependencies import create_inference_service, create_llm_inference_openai
+from ungraph.application.dependencies import (
+    create_inference_service,
+    create_llm_inference_openai,
+)
 from ungraph.core.configuration import Settings, reset_configuration
 
 

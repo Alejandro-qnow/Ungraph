@@ -1,11 +1,18 @@
 """Tests: servicios heurísticos de contexto, preguntas de dominio y presets ontológicos."""
 
-from ungraph.core.configuration import Settings, reset_configuration, get_settings, configure
+from ungraph.core.configuration import (
+    Settings,
+    configure,
+    get_settings,
+    reset_configuration,
+)
 from ungraph.domain.value_objects.document_context import DocumentContext
 from ungraph.infrastructure.services.heuristic_document_context_service import (
     HeuristicDocumentContextService,
 )
-from ungraph.infrastructure.services.preset_ontology_resolver import PresetOntologyResolver
+from ungraph.infrastructure.services.preset_ontology_resolver import (
+    PresetOntologyResolver,
+)
 from ungraph.infrastructure.services.template_domain_question_generator import (
     TemplateDomainQuestionGenerator,
 )

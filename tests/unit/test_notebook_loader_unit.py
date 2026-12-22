@@ -15,7 +15,9 @@ from ungraph.domain.value_objects.notebook import (
     notebook_fingerprints,
     source_identity_sha256,
 )
-from ungraph.infrastructure.services.langchain_chunking_service import LangChainChunkingService
+from ungraph.infrastructure.services.langchain_chunking_service import (
+    LangChainChunkingService,
+)
 from ungraph.infrastructure.services.langchain_document_loader_service import (
     LangChainDocumentLoaderService,
 )
@@ -30,19 +32,64 @@ def _nb() -> dict:
         "nbformat_minor": 5,
         "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
         "cells": [
-            {"cell_type": "markdown", "metadata": {}, "source": ["# Titulo\n", "Intro"]},
-            {"cell_type": "code", "metadata": {}, "execution_count": 1, "source": CODE,
-             "outputs": [{"output_type": "stream", "name": "stdout", "text": ["1\n"]}]},
+            {
+                "cell_type": "markdown",
+                "metadata": {},
+                "source": ["# Titulo\n", "Intro"],
+            },
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "execution_count": 1,
+                "source": CODE,
+                "outputs": [
+                    {"output_type": "stream", "name": "stdout", "text": ["1\n"]}
+                ],
+            },
             {"cell_type": "markdown", "metadata": {}, "source": "## Grafica"},
-            {"cell_type": "code", "metadata": {}, "execution_count": 2, "source": "plot()",
-             "outputs": [{"output_type": "display_data", "metadata": {},
-                          "data": {"image/png": PNG_B64, "text/plain": ["<Figure>"]}}]},
-            {"cell_type": "code", "metadata": {}, "execution_count": 3, "source": "1/0",
-             "outputs": [{"output_type": "error", "ename": "ZeroDivisionError",
-                          "evalue": "division by zero", "traceback": ["\x1b[0;31mtb"]}]},
-            {"cell_type": "code", "metadata": {}, "execution_count": None, "source": "  \n", "outputs": []},
-            {"cell_type": "code", "metadata": {}, "execution_count": 4, "source": "big()",
-             "outputs": [{"output_type": "stream", "name": "stdout", "text": "x" * 5000}]},
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "execution_count": 2,
+                "source": "plot()",
+                "outputs": [
+                    {
+                        "output_type": "display_data",
+                        "metadata": {},
+                        "data": {"image/png": PNG_B64, "text/plain": ["<Figure>"]},
+                    }
+                ],
+            },
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "execution_count": 3,
+                "source": "1/0",
+                "outputs": [
+                    {
+                        "output_type": "error",
+                        "ename": "ZeroDivisionError",
+                        "evalue": "division by zero",
+                        "traceback": ["\x1b[0;31mtb"],
+                    }
+                ],
+            },
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "execution_count": None,
+                "source": "  \n",
+                "outputs": [],
+            },
+            {
+                "cell_type": "code",
+                "metadata": {},
+                "execution_count": 4,
+                "source": "big()",
+                "outputs": [
+                    {"output_type": "stream", "name": "stdout", "text": "x" * 5000}
+                ],
+            },
         ],
     }
 
@@ -62,12 +109,27 @@ def test_supports_and_document_type():
 
 def test_pages_order_and_metadata(tmp_path):
     docs = LangChainDocumentLoaderService().load(_write(tmp_path, _nb()))
-    assert [d.metadata["cell_index"] for d in docs] == [0, 1, 2, 3, 4, 6]  # la 5 (vacía) se omite
+    assert [d.metadata["cell_index"] for d in docs] == [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+    ]  # la 5 (vacía) se omite
     assert all(d.file_type == "notebook" for d in docs)
     m = [d.metadata for d in docs]
-    assert m[0]["cell_type"] == "markdown" and m[0]["section"] == "Titulo" and m[0]["section_level"] == 1
+    assert (
+        m[0]["cell_type"] == "markdown"
+        and m[0]["section"] == "Titulo"
+        and m[0]["section_level"] == 1
+    )
     assert m[1]["cell_type"] == "code" and m[1]["execution_count"] == 1
-    assert m[1]["cell_language"] == "python" and m[1]["has_output"] and not m[1]["has_image_output"]
+    assert (
+        m[1]["cell_language"] == "python"
+        and m[1]["has_output"]
+        and not m[1]["has_image_output"]
+    )
     assert m[1]["section"] == "Titulo"
     assert m[2]["section"] == "Grafica" and m[2]["section_level"] == 2
     assert m[3]["has_image_output"] and m[3]["section"] == "Grafica"
@@ -120,6 +182,7 @@ def test_fingerprints_reexecution_vs_edit(tmp_path):
 
 def test_non_notebook_identity_is_bytes(tmp_path):
     import hashlib
+
     p = tmp_path / "a.md"
     p.write_text("# x", encoding="utf-8")
     assert source_identity_sha256(p) == hashlib.sha256(p.read_bytes()).hexdigest()
@@ -159,8 +222,11 @@ def test_ingest_one_page_per_cell(tmp_path):
 
 # --- Persistencia: propiedades de celda en Page/Chunk y de notebook en File (sin Neo4j) ---
 
+
 def _repo_calls(chunk):
-    from ungraph.infrastructure.repositories.neo4j_chunk_repository import Neo4jChunkRepository
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
 
     repo = Neo4jChunkRepository(database="db")
     driver = MagicMock()
@@ -174,23 +240,51 @@ def _repo_calls(chunk):
 def _chunk(meta):
     from ungraph.domain.entities.chunk import Chunk
 
-    return Chunk(id="c1", page_content="x", metadata={"filename": "n.ipynb", "page_number": 2, **meta},
-                 chunk_id_consecutive=1, embeddings=[0.1], embeddings_dimensions=1)
+    return Chunk(
+        id="c1",
+        page_content="x",
+        metadata={"filename": "n.ipynb", "page_number": 2, **meta},
+        chunk_id_consecutive=1,
+        embeddings=[0.1],
+        embeddings_dimensions=1,
+    )
 
 
 def test_repository_passes_cell_and_file_properties():
-    args, kw = _repo_calls(_chunk({
-        "cell_index": 1, "cell_type": "code", "execution_count": None, "cell_language": "python",
-        "has_output": True, "has_image_output": False, "has_error_output": False,
-        "section": "Titulo", "section_level": 1, "file_path": "/x", "cell_junk": 1,
-        "notebook_source_sha256": "a", "notebook_outputs_sha256": "b", "notebook_cell_count": 7,
-    }))
+    args, kw = _repo_calls(
+        _chunk(
+            {
+                "cell_index": 1,
+                "cell_type": "code",
+                "execution_count": None,
+                "cell_language": "python",
+                "has_output": True,
+                "has_image_output": False,
+                "has_error_output": False,
+                "section": "Titulo",
+                "section_level": 1,
+                "file_path": "/x",
+                "cell_junk": 1,
+                "notebook_source_sha256": "a",
+                "notebook_outputs_sha256": "b",
+                "notebook_cell_count": 7,
+            }
+        )
+    )
     assert kw["chunk_properties"] == {
-        "cell_index": 1, "cell_type": "code", "cell_language": "python", "has_output": True,
-        "has_image_output": False, "has_error_output": False, "section": "Titulo", "section_level": 1,
+        "cell_index": 1,
+        "cell_type": "code",
+        "cell_language": "python",
+        "has_output": True,
+        "has_image_output": False,
+        "has_error_output": False,
+        "section": "Titulo",
+        "section_level": 1,
     }  # execution_count None omitido; claves fuera de la lista blanca no viajan
     assert kw["file_properties"] == {
-        "notebook_source_sha256": "a", "notebook_outputs_sha256": "b", "notebook_cell_count": 7,
+        "notebook_source_sha256": "a",
+        "notebook_outputs_sha256": "b",
+        "notebook_cell_count": 7,
     }
 
 
@@ -205,15 +299,31 @@ def test_cypher_for_notebook_and_plain():
     def run(**kw):
         tx = MagicMock()
         extract_document_structure(
-            tx, filename="n.ipynb", page_number=2, chunk_id="c", page_content="x", is_unitary=False,
-            embeddings=[0.1], embeddings_dimensions=1, embedding_encoder_info="t",
-            chunk_id_consecutive=1, **kw)
+            tx,
+            filename="n.ipynb",
+            page_number=2,
+            chunk_id="c",
+            page_content="x",
+            is_unitary=False,
+            embeddings=[0.1],
+            embeddings_dimensions=1,
+            embedding_encoder_info="t",
+            chunk_id_consecutive=1,
+            **kw,
+        )
         return tx.run.call_args
 
     (q_plain,), kw_plain = run()
     assert "chunk_props" not in q_plain and "file_props" not in q_plain
     assert q_plain.rstrip().endswith("MERGE (p)-[:HAS_CHUNK]->(c)")
-    (q,), kw = run(chunk_properties={"cell_type": "code"}, file_properties={"notebook_cell_count": 3})
+    (q,), kw = run(
+        chunk_properties={"cell_type": "code"},
+        file_properties={"notebook_cell_count": 3},
+    )
     assert q.startswith(q_plain.rstrip())
-    assert "SET p += $chunk_props, c += $chunk_props" in q and "SET f += $file_props" in q
-    assert kw["chunk_props"] == {"cell_type": "code"} and kw["file_props"] == {"notebook_cell_count": 3}
+    assert (
+        "SET p += $chunk_props, c += $chunk_props" in q and "SET f += $file_props" in q
+    )
+    assert kw["chunk_props"] == {"cell_type": "code"} and kw["file_props"] == {
+        "notebook_cell_count": 3
+    }

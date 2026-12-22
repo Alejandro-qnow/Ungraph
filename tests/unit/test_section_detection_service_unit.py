@@ -46,7 +46,11 @@ quantum machine learning.
 def test_collapses_consecutive_repeated_page_headers():
     svc = SectionDetectionService()
     sections = svc.detect_sections(REPEATED_HEADER_SNIPPET)
-    assert [s.title for s in sections] == ["INTRODUCTION", "SOFTWARE ARCHITECTURE", "RESULTS"]
+    assert [s.title for s in sections] == [
+        "INTRODUCTION",
+        "SOFTWARE ARCHITECTURE",
+        "RESULTS",
+    ]
 
 
 def test_assigns_sequential_order():

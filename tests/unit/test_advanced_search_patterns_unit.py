@@ -6,13 +6,17 @@ from __future__ import annotations
 
 import pytest
 
-from ungraph.infrastructure.services.advanced_search_patterns import AdvancedSearchPatterns
+from ungraph.infrastructure.services.advanced_search_patterns import (
+    AdvancedSearchPatterns,
+)
 
 pytestmark = pytest.mark.unit
 
 
 def test_returns_cypher_and_params():
-    query, params = AdvancedSearchPatterns.hypothetical_question_retriever("what is X?", limit=3)
+    query, params = AdvancedSearchPatterns.hypothetical_question_retriever(
+        "what is X?", limit=3
+    )
     assert params == {"query_text": "what is X?", "limit": 3}
 
 

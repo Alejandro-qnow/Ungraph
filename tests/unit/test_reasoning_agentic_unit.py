@@ -92,9 +92,21 @@ def test_structural_verifier_is_measurable_with_cognitive_eval():
             "Northwind Logistics",
         ],
         "relation_pairs": [
-            {"subject": "Alice Chen", "object": "Acme Robotics", "predicate_hint": "WORKS_FOR"},
-            {"subject": "Acme Robotics", "object": "Mountain View", "predicate_hint": "LOCATED_IN"},
-            {"subject": "Alice Chen", "object": "Google", "predicate_hint": "PREVIOUS_EMPLOYMENT"},
+            {
+                "subject": "Alice Chen",
+                "object": "Acme Robotics",
+                "predicate_hint": "WORKS_FOR",
+            },
+            {
+                "subject": "Acme Robotics",
+                "object": "Mountain View",
+                "predicate_hint": "LOCATED_IN",
+            },
+            {
+                "subject": "Alice Chen",
+                "object": "Google",
+                "predicate_hint": "PREVIOUS_EMPLOYMENT",
+            },
         ],
     }
     candidates = make_candidates(gold)
@@ -126,7 +138,9 @@ class _FakeLLM:
 
 
 def test_make_llm_fact_critic_parses_json():
-    llm = _FakeLLM('{"supported": false, "confidence": 0.9, "rationale": "solo co-ocurren"}')
+    llm = _FakeLLM(
+        '{"supported": false, "confidence": 0.9, "rationale": "solo co-ocurren"}'
+    )
     critic = make_llm_fact_critic(llm)
     j = critic(CandidateFact("Alice Chen", "Mountain View", "LOCATED_IN"), ["ctx"])
     assert isinstance(j, FactJudgment)
@@ -182,9 +196,21 @@ def test_llm_gate_with_oracle_eliminates_residual_hallucination():
     gold = {
         "entities": ["Alice Chen", "Acme Robotics", "Mountain View", "Google"],
         "relation_pairs": [
-            {"subject": "Alice Chen", "object": "Acme Robotics", "predicate_hint": "WORKS_FOR"},
-            {"subject": "Acme Robotics", "object": "Mountain View", "predicate_hint": "LOCATED_IN"},
-            {"subject": "Alice Chen", "object": "Google", "predicate_hint": "PREVIOUS_EMPLOYMENT"},
+            {
+                "subject": "Alice Chen",
+                "object": "Acme Robotics",
+                "predicate_hint": "WORKS_FOR",
+            },
+            {
+                "subject": "Acme Robotics",
+                "object": "Mountain View",
+                "predicate_hint": "LOCATED_IN",
+            },
+            {
+                "subject": "Alice Chen",
+                "object": "Google",
+                "predicate_hint": "PREVIOUS_EMPLOYMENT",
+            },
         ],
     }
     candidates = make_candidates(gold)
@@ -192,7 +218,9 @@ def test_llm_gate_with_oracle_eliminates_residual_hallucination():
     def oracle(c: CandidateFact, passages):
         return FactJudgment(supported=not c.is_distractor, confidence=0.95)
 
-    verifier = make_structural_verifier(ontology=_ONTO, llm_critic=oracle, llm_gate=True)
+    verifier = make_structural_verifier(
+        ontology=_ONTO, llm_critic=oracle, llm_gate=True
+    )
     m = evaluate_verifier(candidates, verifier, ev)
     assert m["hallucination_rate"] == 0.0
     assert m["real_recall"] == 1.0

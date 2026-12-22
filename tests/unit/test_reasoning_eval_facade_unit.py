@@ -69,7 +69,11 @@ def test_evaluate_chunk_extraction_scores_entities_and_closes_repo():
     fake_inference = MagicMock()
     fake_inference.extract_entities.return_value = [fake_entity]
 
-    fake_score_result = {"available": True, "metric": "contextual_relevancy", "mean_score": 0.9}
+    fake_score_result = {
+        "available": True,
+        "metric": "contextual_relevancy",
+        "mean_score": 0.9,
+    }
 
     with (
         patch(

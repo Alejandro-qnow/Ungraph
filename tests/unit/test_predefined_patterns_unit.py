@@ -89,7 +89,10 @@ def test_resolve_graph_pattern_by_name():
 
 
 def test_resolve_graph_pattern_passthrough():
-    assert resolve_graph_pattern(GRAPHRAG_ENTITY_COMMUNITY_PATTERN) is GRAPHRAG_ENTITY_COMMUNITY_PATTERN
+    assert (
+        resolve_graph_pattern(GRAPHRAG_ENTITY_COMMUNITY_PATTERN)
+        is GRAPHRAG_ENTITY_COMMUNITY_PATTERN
+    )
 
 
 def test_resolve_graph_pattern_unknown_name_raises_with_options():

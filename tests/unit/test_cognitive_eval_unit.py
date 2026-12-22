@@ -10,6 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from ungraph.domain.value_objects.curation_state import (
+    CURATION_STATE_CURATED,
+    CURATION_STATE_INVALID,
+)
 from ungraph.evaluation.cognitive_eval import (
     CandidateFact,
     EvidenceIndex,
@@ -19,10 +23,6 @@ from ungraph.evaluation.cognitive_eval import (
     grounded_cooccurrence_verifier,
     make_candidates,
     run_cognitive_eval,
-)
-from ungraph.domain.value_objects.curation_state import (
-    CURATION_STATE_CURATED,
-    CURATION_STATE_INVALID,
 )
 
 pytestmark = pytest.mark.unit

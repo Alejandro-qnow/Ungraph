@@ -27,8 +27,10 @@ def _proposal() -> TabularSchemaProposal:
             ColumnMapping(column="order_id", role=ColumnRole.NODE_KEY),
             ColumnMapping(column="amount", role=ColumnRole.ATTRIBUTE),
             ColumnMapping(
-                column="customer_id", role=ColumnRole.RELATION_FK,
-                target_label="Customer", relationship_type="PLACED_BY",
+                column="customer_id",
+                role=ColumnRole.RELATION_FK,
+                target_label="Customer",
+                relationship_type="PLACED_BY",
             ),
         ],
     )
@@ -63,9 +65,9 @@ def test_build_rows_params_coerces_attrs_keeps_keys_as_str():
         rows=[{"order_id": 1, "amount": "5.0", "customer_id": 10}],
     )
     params = repo._build_rows_params(proposal, table, param_keys)[0]
-    assert params["order_id"] == "1"        # clave: string estable
-    assert params["customer_id"] == "10"    # FK: string estable
-    assert params["amount"] == 5.0          # atributo: coercionado a float
+    assert params["order_id"] == "1"  # clave: string estable
+    assert params["customer_id"] == "10"  # FK: string estable
+    assert params["amount"] == 5.0  # atributo: coercionado a float
 
 
 def test_constraints_include_unique_for_row_and_targets():
@@ -79,7 +81,9 @@ def test_constraints_include_unique_for_row_and_targets():
 def test_synthetic_uid_stable_and_included_when_no_key():
     repo = Neo4jTabularRepository()
     proposal = TabularSchemaProposal(
-        source="t", row_node_label="T", row_key_columns=[],
+        source="t",
+        row_node_label="T",
+        row_key_columns=[],
         columns=[ColumnMapping(column="x", role=ColumnRole.ATTRIBUTE)],
     )
     query, param_keys = repo._build_query(proposal)

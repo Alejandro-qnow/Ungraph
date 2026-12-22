@@ -55,8 +55,18 @@ def test_build_corpus_orientation_summarizes_communities_with_real_excerpt():
                 {"name": "AgentBench", "span": 1, "mentions": 2},
             ]
         ),  # span + mentions
-        _result(single_val={"text": "Feature Map projects data into kernel space.", "filename": "doc_a.md"}),
-        _result(single_val={"text": "AgentBench evaluates LLM agents.", "filename": "doc_b.md"}),
+        _result(
+            single_val={
+                "text": "Feature Map projects data into kernel space.",
+                "filename": "doc_a.md",
+            }
+        ),
+        _result(
+            single_val={
+                "text": "AgentBench evaluates LLM agents.",
+                "filename": "doc_b.md",
+            }
+        ),
     ]
 
     communities = build_corpus_orientation(driver, database="neo4j")

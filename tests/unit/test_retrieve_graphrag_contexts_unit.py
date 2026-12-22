@@ -31,16 +31,27 @@ class FakeSearch:
 
     # Solo se expone si with_graph=True (para probar degradación a solo-texto).
     def __getattr__(self, name):
-        if name == "fetch_graph_context_for_chunks" and self.__dict__.get("_with_graph"):
+        if name == "fetch_graph_context_for_chunks" and self.__dict__.get(
+            "_with_graph"
+        ):
+
             def _fetch(chunk_ids, *, min_confidence=0.0):
-                self.last_fetch = {"chunk_ids": list(chunk_ids), "min_confidence": min_confidence}
-                return {cid: self._graph[cid] for cid in chunk_ids if cid in self._graph}
+                self.last_fetch = {
+                    "chunk_ids": list(chunk_ids),
+                    "min_confidence": min_confidence,
+                }
+                return {
+                    cid: self._graph[cid] for cid in chunk_ids if cid in self._graph
+                }
+
             return _fetch
         raise AttributeError(name)
 
 
 def _hit(chunk_id, content, score=1.0):
-    return SearchResult(content=content, score=score, chunk_id=chunk_id, chunk_id_consecutive=0)
+    return SearchResult(
+        content=content, score=score, chunk_id=chunk_id, chunk_id_consecutive=0
+    )
 
 
 def test_graph_context_includes_text_entities_and_relations():
@@ -52,7 +63,11 @@ def test_graph_context_includes_text_entities_and_relations():
                 {"name": "Apple Inc.", "type": "ORG", "confidence": 1.0},
             ],
             "relations": [
-                {"subject": "Steve Jobs", "predicate": "FOUNDED", "object": "Apple Inc."},
+                {
+                    "subject": "Steve Jobs",
+                    "predicate": "FOUNDED",
+                    "object": "Apple Inc.",
+                },
             ],
         }
     }
@@ -85,7 +100,7 @@ def test_dedupe_and_skip_empty_entity_names():
             "entities": [
                 {"name": "Apple", "type": "ORG"},
                 {"name": "apple", "type": "ORG"},  # duplicado case-insensitive
-                {"name": "", "type": "ORG"},        # vacío → se descarta
+                {"name": "", "type": "ORG"},  # vacío → se descarta
                 {"name": "Bare", "type": "UNKNOWN"},  # UNKNOWN → sin sufijo de tipo
             ],
             "relations": [],
@@ -93,7 +108,9 @@ def test_dedupe_and_skip_empty_entity_names():
     }
     ctxs = retrieve_graphrag_contexts(FakeSearch(hits, graph), "q")
 
-    ent_line = [ln for ln in ctxs[0].splitlines() if ln.startswith("[graph entities]")][0]
+    ent_line = [ln for ln in ctxs[0].splitlines() if ln.startswith("[graph entities]")][
+        0
+    ]
     assert ent_line.count("Apple") == 1  # dedupe
     assert "Bare" in ent_line and "Bare (UNKNOWN)" not in ent_line
 
@@ -114,7 +131,9 @@ def test_degrades_to_text_only_without_graph_method():
 def test_exclude_chunk_text_keeps_only_graph_block():
     hits = [_hit("c1", "chunk body")]
     graph = {"c1": {"entities": [{"name": "X", "type": "ORG"}], "relations": []}}
-    ctxs = retrieve_graphrag_contexts(FakeSearch(hits, graph), "q", include_chunk_text=False)
+    ctxs = retrieve_graphrag_contexts(
+        FakeSearch(hits, graph), "q", include_chunk_text=False
+    )
 
     assert "chunk body" not in ctxs[0]
     assert "X (ORG)" in ctxs[0]

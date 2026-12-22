@@ -12,7 +12,12 @@ from ungraph.evaluation.experiment_run import ExperimentRun
 @pytest.mark.unit
 def test_chunk_wave_configs():
     cfgs = chunk_wave_configs_from_capa0(
-        {"chunking": "recursive", "chunk_overlap": 200, "inference": "ner", "rag": "text"},
+        {
+            "chunking": "recursive",
+            "chunk_overlap": 200,
+            "inference": "ner",
+            "rag": "text",
+        },
         chunk_sizes=(512, 1000),
     )
     assert len(cfgs) == 2
@@ -24,7 +29,11 @@ def test_chunk_wave_configs():
 def test_chunk_wave_verdict_compared():
     runs = [
         ExperimentRun(
-            architecture={"chunk_size": 512, "inference": "ner", "chunking": "recursive"},
+            architecture={
+                "chunk_size": 512,
+                "inference": "ner",
+                "chunking": "recursive",
+            },
             scorecard={
                 "extract": {"n_chunks": 5, "hit_at_k": 0.8},
                 "transform": {"entity_recall": 0.4, "evidence_coverage": 1.0},
@@ -32,7 +41,11 @@ def test_chunk_wave_verdict_compared():
             },
         ),
         ExperimentRun(
-            architecture={"chunk_size": 1000, "inference": "ner", "chunking": "recursive"},
+            architecture={
+                "chunk_size": 1000,
+                "inference": "ner",
+                "chunking": "recursive",
+            },
             scorecard={
                 "extract": {"n_chunks": 3, "hit_at_k": 1.0},
                 "transform": {"entity_recall": 0.5, "evidence_coverage": 1.0},

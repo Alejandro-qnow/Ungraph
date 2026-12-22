@@ -11,7 +11,9 @@ def test_llm_inference_bundle_one_client_when_models_equal(mocker) -> None:
     from ungraph.application.dependencies import _llm_inference_context_bundle
     from ungraph.core.configuration import Settings
 
-    ctor = mocker.MagicMock(side_effect=lambda **kw: mocker.MagicMock(name=kw.get("model")))
+    ctor = mocker.MagicMock(
+        side_effect=lambda **kw: mocker.MagicMock(name=kw.get("model"))
+    )
     mocker.patch("langchain_openai.ChatOpenAI", ctor)
     s = Settings(
         openai_api_key="sk-unit-test",
@@ -27,7 +29,9 @@ def test_llm_inference_bundle_two_clients_when_models_differ(mocker) -> None:
     from ungraph.application.dependencies import _llm_inference_context_bundle
     from ungraph.core.configuration import Settings
 
-    ctor = mocker.MagicMock(side_effect=lambda **kw: mocker.MagicMock(name=kw.get("model")))
+    ctor = mocker.MagicMock(
+        side_effect=lambda **kw: mocker.MagicMock(name=kw.get("model"))
+    )
     mocker.patch("langchain_openai.ChatOpenAI", ctor)
     s = Settings(
         openai_api_key="sk-unit-test",

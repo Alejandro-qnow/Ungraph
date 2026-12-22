@@ -19,8 +19,16 @@ def test_shortest_path_found_returns_nodes_and_relationships():
         "path_length": 2,
         "node_names": ["Alpha", "Mid", "Beta"],
         "rels": [
-            {"type": "RELATED_TO", "relation_type": "RELATED_TO", "curation_state": "Curated"},
-            {"type": "RELATED_TO", "relation_type": "RELATED_TO", "curation_state": "Extracted"},
+            {
+                "type": "RELATED_TO",
+                "relation_type": "RELATED_TO",
+                "curation_state": "Curated",
+            },
+            {
+                "type": "RELATED_TO",
+                "relation_type": "RELATED_TO",
+                "curation_state": "Extracted",
+            },
         ],
     }
 

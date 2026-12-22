@@ -24,8 +24,8 @@ def test_create_ontology_resolver_preset_only() -> None:
 def test_create_ontology_resolver_routing_when_queries_set() -> None:
     s = Settings(
         ontology_sparql_endpoint="http://example.org/sparql",
-        ontology_sparql_query_nodes="SELECT ?label WHERE { BIND(\"A\" AS ?label) }",
-        ontology_sparql_query_relations="SELECT ?label WHERE { BIND(\"R\" AS ?label) }",
+        ontology_sparql_query_nodes='SELECT ?label WHERE { BIND("A" AS ?label) }',
+        ontology_sparql_query_relations='SELECT ?label WHERE { BIND("R" AS ?label) }',
         ontology_sparql_profile_id="sparql",
     )
     r = create_ontology_resolver(s)

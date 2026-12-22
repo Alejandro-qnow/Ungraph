@@ -19,9 +19,7 @@ def _count_nodes(session, label: str) -> int:
     if label not in allowed:
         raise ValueError(label)
     q = f"MATCH (n:{label}) RETURN count(n) AS c"
-    return int(
-        session.execute_read(lambda tx: tx.run(q).single()["c"])
-    )
+    return int(session.execute_read(lambda tx: tx.run(q).single()["c"]))
 
 
 def test_two_documents_topology_and_next_chunk_scope(neo4j_clean_bundle):
@@ -64,7 +62,9 @@ def test_two_documents_topology_and_next_chunk_scope(neo4j_clean_bundle):
         min_chunks=1,
     )
     assert rep.ok, rep.issues
-    rep_b = run_file_page_chunk_checks(driver, database, source_document_uid=uid_b, min_chunks=1)
+    rep_b = run_file_page_chunk_checks(
+        driver, database, source_document_uid=uid_b, min_chunks=1
+    )
     assert rep_b.ok, rep_b.issues
 
     cross = run_file_page_chunk_checks(driver, database)

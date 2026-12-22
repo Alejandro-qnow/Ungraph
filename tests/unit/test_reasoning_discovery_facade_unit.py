@@ -110,7 +110,9 @@ def test_critique_candidate_links_unavailable_without_openai_key():
     fake_settings = MagicMock()
     fake_settings.openai_api_key = None
     with patch("ungraph.reasoning.facade.get_settings", return_value=fake_settings):
-        result = reasoning.critique_candidate_links([{"source": "Alpha", "target": "Beta"}])
+        result = reasoning.critique_candidate_links(
+            [{"source": "Alpha", "target": "Beta"}]
+        )
     assert result["available"] is False
 
 
@@ -125,7 +127,9 @@ def test_critique_candidate_links_tags_as_agentic_distinct_from_structural():
 
     def fake_make_llm_fact_critic(llm):
         def _critic(candidate, passages):
-            return FactJudgment(supported=True, confidence=0.9, rationale="agentic test")
+            return FactJudgment(
+                supported=True, confidence=0.9, rationale="agentic test"
+            )
 
         return _critic
 
@@ -150,7 +154,13 @@ def test_critique_candidate_links_tags_as_agentic_distinct_from_structural():
         ),
     ):
         result = reasoning.critique_candidate_links(
-            [{"source": "Quantum Feature Space", "target": "Kernel", "rationale": "kernel/feature-space overlap"}]
+            [
+                {
+                    "source": "Quantum Feature Space",
+                    "target": "Kernel",
+                    "rationale": "kernel/feature-space overlap",
+                }
+            ]
         )
 
     assert result["available"] is True
@@ -270,7 +280,12 @@ def test_corpus_orientation_unavailable_without_gds():
 
 def test_corpus_orientation_returns_communities():
     fake_communities = [
-        {"community_id": 0, "size": 3, "top_entities": ["Kernel"], "representative_excerpt": "texto"}
+        {
+            "community_id": 0,
+            "size": 3,
+            "top_entities": ["Kernel"],
+            "representative_excerpt": "texto",
+        }
     ]
     with (
         patch("ungraph.utils.graph_operations.graph_session", return_value=MagicMock()),
@@ -290,7 +305,11 @@ def test_reason_over_graph_found():
         patch("ungraph.utils.graph_operations.graph_session", return_value=fake_driver),
         patch(
             "ungraph.evaluation.graph_reasoning.shortest_path_between_entities",
-            return_value={"path_length": 1, "nodes": ["Alpha", "Beta"], "relationships": []},
+            return_value={
+                "path_length": 1,
+                "nodes": ["Alpha", "Beta"],
+                "relationships": [],
+            },
         ),
     ):
         result = reasoning.reason_over_graph("Alpha", "Beta")

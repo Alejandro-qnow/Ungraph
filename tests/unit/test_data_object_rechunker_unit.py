@@ -15,12 +15,56 @@ from ungraph.utils.data_object_rechunker import rechunk
 
 def _doc() -> DataObjectDocument:
     blocks = [
-        Block("h1", BlockKind.HEADING, "1 Intro", page=1, order=0, section_path=["1 Intro"], level=1),
-        Block("p1", BlockKind.PARAGRAPH, "alpha " * 40, page=1, order=1, section_path=["1 Intro"]),
-        Block("p2", BlockKind.PARAGRAPH, "beta " * 40, page=1, order=2, section_path=["1 Intro"]),
-        Block("h2", BlockKind.HEADING, "2 Methods", page=2, order=3, section_path=["2 Methods"], level=1),
-        Block("p3", BlockKind.PARAGRAPH, "gamma " * 40, page=2, order=4, section_path=["2 Methods"]),
-        Block("r1", BlockKind.REFERENCE, "[1] Noise ref.", page=3, order=5, section_path=["References"]),
+        Block(
+            "h1",
+            BlockKind.HEADING,
+            "1 Intro",
+            page=1,
+            order=0,
+            section_path=["1 Intro"],
+            level=1,
+        ),
+        Block(
+            "p1",
+            BlockKind.PARAGRAPH,
+            "alpha " * 40,
+            page=1,
+            order=1,
+            section_path=["1 Intro"],
+        ),
+        Block(
+            "p2",
+            BlockKind.PARAGRAPH,
+            "beta " * 40,
+            page=1,
+            order=2,
+            section_path=["1 Intro"],
+        ),
+        Block(
+            "h2",
+            BlockKind.HEADING,
+            "2 Methods",
+            page=2,
+            order=3,
+            section_path=["2 Methods"],
+            level=1,
+        ),
+        Block(
+            "p3",
+            BlockKind.PARAGRAPH,
+            "gamma " * 40,
+            page=2,
+            order=4,
+            section_path=["2 Methods"],
+        ),
+        Block(
+            "r1",
+            BlockKind.REFERENCE,
+            "[1] Noise ref.",
+            page=3,
+            order=5,
+            section_path=["References"],
+        ),
     ]
     return DataObjectDocument(
         doc_id="d1",
@@ -35,7 +79,7 @@ def _doc() -> DataObjectDocument:
 def test_offsets_anchor_canonical_text():
     d = _doc()
     txt = d.canonical_text()
-    assert all(txt[b.char_start:b.char_end] == b.text for b in d.ordered_blocks())
+    assert all(txt[b.char_start : b.char_end] == b.text for b in d.ordered_blocks())
 
 
 def test_reference_excluded_by_default():

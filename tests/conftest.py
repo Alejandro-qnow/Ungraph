@@ -54,7 +54,9 @@ def neo4j_clean_bundle():
     database = settings.neo4j_database or "neo4j"
 
     if not uri or not password:
-        pytest.skip("Define UNGRAPH_NEO4J_URI y UNGRAPH_NEO4J_PASSWORD (o NEO4J_*) para integration/e2e.")
+        pytest.skip(
+            "Define UNGRAPH_NEO4J_URI y UNGRAPH_NEO4J_PASSWORD (o NEO4J_*) para integration/e2e."
+        )
 
     driver = GraphDatabase.driver(uri, auth=(user, password))
     try:

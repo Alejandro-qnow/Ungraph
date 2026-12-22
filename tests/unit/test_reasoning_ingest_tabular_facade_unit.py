@@ -17,7 +17,9 @@ from ungraph import reasoning
 
 pytestmark = pytest.mark.unit
 
-_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "tabular" / "orders_fk.csv"
+_FIXTURE = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "tabular" / "orders_fk.csv"
+)
 
 
 def test_facade_is_exported():

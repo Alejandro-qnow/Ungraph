@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from ungraph.infrastructure.repositories.neo4j_chunk_repository import Neo4jChunkRepository
+from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+    Neo4jChunkRepository,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -14,8 +16,7 @@ def test_list_chunk_ids_without_derived_facts(neo4j_clean_bundle) -> None:
     database = neo4j_clean_bundle["database"]
 
     with driver.session(database=database) as session:
-        session.run(
-            """
+        session.run("""
             CREATE (c1:Chunk {
               chunk_id: 'pending-1',
               page_content: 'hello world',
@@ -37,8 +38,7 @@ def test_list_chunk_ids_without_derived_facts(neo4j_clean_bundle) -> None:
               provenance_ref: 'with-fact'
             })
             CREATE (f)-[:DERIVED_FROM]->(c2)
-            """
-        )
+            """)
 
     repo = Neo4jChunkRepository(database=database)
     try:
@@ -54,12 +54,10 @@ def test_save_relations_creates_extracted_rel(neo4j_clean_bundle) -> None:
     database = neo4j_clean_bundle["database"]
 
     with driver.session(database=database) as session:
-        session.run(
-            """
+        session.run("""
             CREATE (:Entity {name: 'Alice', type: 'Person'})
             CREATE (:Entity {name: 'Acme', type: 'Organization'})
-            """
-        )
+            """)
 
     from ungraph.domain.entities.relation import Relation
 
@@ -97,13 +95,11 @@ def test_collect_structural_graph_stats_counts(neo4j_clean_bundle) -> None:
     driver = neo4j_clean_bundle["driver"]
     database = neo4j_clean_bundle["database"]
     with driver.session(database=database) as session:
-        session.run(
-            """
+        session.run("""
             CREATE (:Chunk {chunk_id: 's1'}), (:Chunk {chunk_id: 's2'})
             CREATE (a:Entity {name: 'x'}), (b:Entity {name: 'y'})
             MERGE (a)-[:EXTRACTED_REL {relation_id: 'r-stat-1'}]->(b)
-            """
-        )
+            """)
     stats = collect_structural_graph_stats(driver, database=database)
     assert stats.node_counts_by_label.get("Chunk") == 2
     assert stats.node_counts_by_label.get("Entity") == 2
@@ -118,25 +114,21 @@ def test_entity_merge_reroutes_native_works_for(neo4j_clean_bundle) -> None:
     driver = neo4j_clean_bundle["driver"]
     database = neo4j_clean_bundle["database"]
     with driver.session(database=database) as session:
-        session.run(
-            """
+        session.run("""
             CREATE (keep:Entity {name: 'Same'})
             CREATE (dup:Entity {name: 'same'})
             CREATE (acme:Entity {name: 'Acme'})
             CREATE (dup)-[:WORKS_FOR {relation_id: 'r-merge-1', confidence: 0.8}]->(acme)
-            """
-        )
+            """)
     svc = Neo4jEntityGraphMaintenanceService(database=database)
     merged = svc.consolidate_entities_case_insensitive()
     assert merged >= 1
     with driver.session(database=database) as session:
-        c = session.run(
-            """
+        c = session.run("""
             MATCH (e:Entity)-[r:WORKS_FOR]->(a:Entity {name: 'Acme'})
             WHERE toLower(trim(toString(e.name))) = 'same'
             RETURN count(r) AS c
-            """
-        ).single()["c"]
+            """).single()["c"]
         assert c == 1
         dup_nodes = session.run(
             "MATCH (e:Entity) WHERE toLower(trim(toString(e.name))) = 'same' RETURN count(e) AS c"

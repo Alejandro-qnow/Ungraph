@@ -10,11 +10,11 @@ from ungraph.application.use_cases.knowledge_mining import KnowledgeMiningUseCas
 from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.entities.fact import Fact
 from ungraph.domain.entities.relation import Relation
-from ungraph.evaluation.cognitive_eval import VerificationOutcome
 from ungraph.domain.value_objects.curation_state import (
     CURATION_STATE_CURATED,
     CURATION_STATE_INVALID,
 )
+from ungraph.evaluation.cognitive_eval import VerificationOutcome
 
 pytestmark = pytest.mark.unit
 
@@ -119,10 +119,13 @@ def test_knowledge_mining_skips_empty_text_chunks() -> None:
 
 def test_knowledge_mining_applies_verifier_to_relations() -> None:
     """Con verifier wired: cada Relation pasa por critique y su curation_state
-    queda Curated/Invalid antes de save_relations (harness propose->critique->verify)."""
+    queda Curated/Invalid antes de save_relations (harness propose->critique->verify).
+    """
     repo = MagicMock()
     repo.list_chunk_ids_without_derived_facts.return_value = ["c1"]
-    repo.find_by_id.return_value = _chunk("c1", "alpha works with beta. gamma is unrelated.")
+    repo.find_by_id.return_value = _chunk(
+        "c1", "alpha works with beta. gamma is unrelated."
+    )
 
     rel_accept = Relation(
         id="r1",
@@ -152,7 +155,12 @@ def test_knowledge_mining_applies_verifier_to_relations() -> None:
     def fake_verifier(candidate, evidence):
         accepted = evidence.cooccur(candidate.subject, candidate.object)
         decision = CURATION_STATE_CURATED if accepted else CURATION_STATE_INVALID
-        return VerificationOutcome(candidate=candidate, decision=decision, score=1.0 if accepted else 0.0, rationale="test")
+        return VerificationOutcome(
+            candidate=candidate,
+            decision=decision,
+            score=1.0 if accepted else 0.0,
+            rationale="test",
+        )
 
     uc = KnowledgeMiningUseCase(repo, inference, verifier=fake_verifier)
     res = uc.execute(use_tqdm=False)
@@ -187,7 +195,9 @@ def test_knowledge_mining_skips_critique_for_structural_co_occurs_with() -> None
     inference.extract_relations.return_value = [rel]
     inference.infer_facts.return_value = []
 
-    verifier_called = MagicMock(side_effect=AssertionError("no debe criticarse CO_OCCURS_WITH"))
+    verifier_called = MagicMock(
+        side_effect=AssertionError("no debe criticarse CO_OCCURS_WITH")
+    )
     uc = KnowledgeMiningUseCase(repo, inference, verifier=verifier_called)
     res = uc.execute(use_tqdm=False)
 

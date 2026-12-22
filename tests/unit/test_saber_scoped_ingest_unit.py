@@ -78,7 +78,11 @@ def test_build_bulk_inputs_merges_defaults_with_spec():
 
     paths, per_file = build_bulk_inputs(
         [
-            DocumentSpec("x/README.md", logical_name="repo1/README.md", properties={"relPath": "README.md"}),
+            DocumentSpec(
+                "x/README.md",
+                logical_name="repo1/README.md",
+                properties={"relPath": "README.md"},
+            ),
             "plain.md",
         ],
         saber_id="s1",
@@ -142,7 +146,9 @@ def test_extract_document_structure_legacy_and_scoped():
 
 
 def test_chunk_repository_passes_scope_from_metadata():
-    from ungraph.infrastructure.repositories.neo4j_chunk_repository import Neo4jChunkRepository
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
 
     repo = Neo4jChunkRepository(database="db")
     driver = MagicMock()
@@ -162,19 +168,25 @@ def test_chunk_repository_passes_scope_from_metadata():
     )
     repo.save_batch([legacy, scoped])
     calls = session.execute_write.call_args_list
-    assert "saber_id" not in calls[0].kwargs and "extra_properties" not in calls[0].kwargs
+    assert (
+        "saber_id" not in calls[0].kwargs and "extra_properties" not in calls[0].kwargs
+    )
     assert calls[1].kwargs["saber_id"] == "s1"
     assert calls[1].kwargs["extra_properties"] == {"projectId": "p1"}
     assert calls[1].kwargs["filename"] == "repo/a.md"
 
 
 def test_chunk_repository_rejects_scope_with_custom_pattern():
-    from ungraph.infrastructure.repositories.neo4j_chunk_repository import Neo4jChunkRepository
+    from ungraph.infrastructure.repositories.neo4j_chunk_repository import (
+        Neo4jChunkRepository,
+    )
 
     repo = Neo4jChunkRepository(database="db")
     pattern = MagicMock()
     pattern.name = "OTHER"
-    ch = Chunk(id="c1", page_content="y", metadata={"filename": "a", META_SABER_ID: "s1"})
+    ch = Chunk(
+        id="c1", page_content="y", metadata={"filename": "a", META_SABER_ID: "s1"}
+    )
     with pytest.raises(ValueError):
         repo.save_with_pattern([ch], pattern)
 
@@ -194,7 +206,10 @@ class _FakeChunking:
 
 class _FakeEmbedding:
     def generate_embeddings_batch(self, chunks):
-        return [Embedding(vector=[0.1, 0.2], dimensions=2, encoder_info="fake") for _ in chunks]
+        return [
+            Embedding(vector=[0.1, 0.2], dimensions=2, encoder_info="fake")
+            for _ in chunks
+        ]
 
     def generate_embedding(self, text):
         return Embedding(vector=[0.1, 0.2], dimensions=2, encoder_info="fake")
@@ -354,12 +369,16 @@ def test_duplicate_guard_legacy_never_passes_saber_kwargs(tmp_path: Path):
 
     f = tmp_path / "a.md"
     f.write_text("x", encoding="utf-8")
-    res = DuplicateGuardService(LegacyCatalog()).evaluate(f, doi="10.1/x", external_id="e")
+    res = DuplicateGuardService(LegacyCatalog()).evaluate(
+        f, doi="10.1/x", external_id="e"
+    )
     assert res == DuplicateCheckResult(False, "proceed", _sha(f))
 
 
 def _bulk(tmp_path: Path, guard_result: DuplicateCheckResult, saber_repo=None):
-    from ungraph.application.use_cases.bulk_ingest_documents import BulkIngestDocumentsUseCase
+    from ungraph.application.use_cases.bulk_ingest_documents import (
+        BulkIngestDocumentsUseCase,
+    )
 
     ingest = MagicMock()
     ingest.execute.return_value = [MagicMock()]
@@ -375,16 +394,22 @@ def _bulk(tmp_path: Path, guard_result: DuplicateCheckResult, saber_repo=None):
     return bulk, ingest, guard, catalog
 
 
-def test_bulk_use_case_scoped_identity_flows_to_guard_ingest_and_catalog(tmp_path: Path):
+def test_bulk_use_case_scoped_identity_flows_to_guard_ingest_and_catalog(
+    tmp_path: Path,
+):
     f = tmp_path / "copy.md"
     f.write_text("x", encoding="utf-8")
     saber_repo = MagicMock()
     bulk, ingest, guard, catalog = _bulk(
         tmp_path,
-        DuplicateCheckResult(False, "saber_document_changed", "abc", replaces_previous_version=True),
+        DuplicateCheckResult(
+            False, "saber_document_changed", "abc", replaces_previous_version=True
+        ),
         saber_repo=saber_repo,
     )
-    ident = DocumentIdentity(logical_name="docs/a.md", saber_id="s1", properties={"projectId": "p"})
+    ident = DocumentIdentity(
+        logical_name="docs/a.md", saber_id="s1", properties={"projectId": "p"}
+    )
     out = bulk.execute(
         [f],
         per_file_kwargs={f: {"document_identity": ident, "doi": "10.1/X"}},
@@ -405,7 +430,9 @@ def test_bulk_use_case_scoped_identity_flows_to_guard_ingest_and_catalog(tmp_pat
 def test_bulk_use_case_legacy_call_unchanged(tmp_path: Path):
     f = tmp_path / "a.md"
     f.write_text("x", encoding="utf-8")
-    bulk, ingest, guard, catalog = _bulk(tmp_path, DuplicateCheckResult(False, "proceed", "abc"))
+    bulk, ingest, guard, catalog = _bulk(
+        tmp_path, DuplicateCheckResult(False, "proceed", "abc")
+    )
     out = bulk.execute([f])
     assert out[0][1] == "ok"
     assert "saber_id" not in guard.evaluate.call_args.kwargs
@@ -440,9 +467,18 @@ def test_create_inference_service_none_mode():
 
 def _patched_infra():
     return (
-        patch("ungraph.application.dependencies.Neo4jChunkRepository", return_value=MagicMock()),
-        patch("ungraph.application.dependencies.Neo4jIndexService", return_value=MagicMock()),
-        patch("ungraph.application.dependencies.Neo4jCatalogRepository", return_value=MagicMock()),
+        patch(
+            "ungraph.application.dependencies.Neo4jChunkRepository",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "ungraph.application.dependencies.Neo4jIndexService",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "ungraph.application.dependencies.Neo4jCatalogRepository",
+            return_value=MagicMock(),
+        ),
         patch(
             "ungraph.application.dependencies.HuggingFaceEmbeddingService",
             return_value=MagicMock(),
@@ -517,12 +553,15 @@ def test_ingest_session_builds_use_case_once_and_closes(tmp_path: Path):
     fake_bulk.execute.return_value = [(tmp_path / "a.md", "ok", "uid")]
     factory = MagicMock(return_value=fake_bulk)
     with patch(
-        "ungraph.application.dependencies.create_bulk_ingest_documents_use_case", factory
+        "ungraph.application.dependencies.create_bulk_ingest_documents_use_case",
+        factory,
     ):
         with IngestSession(inference_mode="none") as session:
             assert factory.call_count == 0  # perezosa
             r1 = session.ingest([tmp_path / "a.md"], saber_id="s1")
-            session.ingest([DocumentSpec(tmp_path / "b.md", logical_name="b")], saber_id="s1")
+            session.ingest(
+                [DocumentSpec(tmp_path / "b.md", logical_name="b")], saber_id="s1"
+            )
             session.list_saber_documents("s1")
             session.delete_saber("s1", documents=["b"])
     assert factory.call_count == 1
@@ -531,7 +570,9 @@ def test_ingest_session_builds_use_case_once_and_closes(tmp_path: Path):
     assert kw["embedding_offline"] == "auto"
     assert r1 == [(str(tmp_path / "a.md"), "ok", "uid")]
     fake_bulk.saber_repository.list_documents.assert_called_once_with("s1")
-    fake_bulk.saber_repository.delete_saber.assert_called_once_with("s1", documents=["b"])
+    fake_bulk.saber_repository.delete_saber.assert_called_once_with(
+        "s1", documents=["b"]
+    )
     fake_bulk.close.assert_called_once()
     with pytest.raises(RuntimeError):
         session.ingest(["x.md"])
@@ -543,8 +584,14 @@ def test_ingest_session_delete_only_does_not_load_model():
     repo = MagicMock()
     factory = MagicMock()
     with (
-        patch("ungraph.application.dependencies.create_bulk_ingest_documents_use_case", factory),
-        patch("ungraph.application.dependencies.create_saber_repository", return_value=repo),
+        patch(
+            "ungraph.application.dependencies.create_bulk_ingest_documents_use_case",
+            factory,
+        ),
+        patch(
+            "ungraph.application.dependencies.create_saber_repository",
+            return_value=repo,
+        ),
     ):
         with IngestSession() as session:
             session.delete_saber("s1")
@@ -625,7 +672,9 @@ class _FakeTx:
 
 
 def _saber_repo():
-    from ungraph.infrastructure.repositories.neo4j_saber_repository import Neo4jSaberRepository
+    from ungraph.infrastructure.repositories.neo4j_saber_repository import (
+        Neo4jSaberRepository,
+    )
 
     log: List[tuple] = []
     session = MagicMock()
@@ -667,7 +716,9 @@ def test_delete_saber_documents_filter_and_noop():
     repo.delete_saber("s1", documents=["docs/b.md", "docs/a.md"])
     chunk_q = next(p for q, p in log if "RETURN c.chunk_id AS id" in q)
     assert chunk_q["docs"] == ["docs/a.md", "docs/b.md"]
-    assert not any("claim_key" in q for q, _ in log)  # claims solo al borrar el saber entero
+    assert not any(
+        "claim_key" in q for q, _ in log
+    )  # claims solo al borrar el saber entero
 
     repo2, log2, _ = _saber_repo()
     counts = repo2.delete_saber("s1", documents=[])
@@ -696,10 +747,17 @@ def test_public_delete_saber_and_list_close_repository():
     repo = MagicMock()
     repo.delete_saber.return_value = {"chunks": 3}
     repo.list_documents.return_value = {"a": "sha"}
-    with patch("ungraph.application.dependencies.create_saber_repository", return_value=repo):
+    with patch(
+        "ungraph.application.dependencies.create_saber_repository", return_value=repo
+    ):
         assert ungraph.delete_saber("s1", documents=["a"]) == {"chunks": 3}
         assert ungraph.list_saber_documents("s1") == {"a": "sha"}
     repo.delete_saber.assert_called_once_with("s1", documents=["a"])
     assert repo.close.call_count == 2
-    for name in ("delete_saber", "list_saber_documents", "DocumentSpec", "IngestSession"):
+    for name in (
+        "delete_saber",
+        "list_saber_documents",
+        "DocumentSpec",
+        "IngestSession",
+    ):
         assert name in ungraph.__all__

@@ -17,8 +17,7 @@ def test_lexical_pattern_extracts_title_case_and_facts():
     chunk = Chunk(
         id="c1",
         page_content=(
-            "Knowledge Graphs enable GraphRAG. "
-            "The system uses Neo4j for storage."
+            "Knowledge Graphs enable GraphRAG. " "The system uses Neo4j for storage."
         ),
         metadata={"filename": "x.md"},
     )

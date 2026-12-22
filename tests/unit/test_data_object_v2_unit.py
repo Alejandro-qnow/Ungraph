@@ -15,9 +15,9 @@ from ungraph.domain.entities.data_object_document import (
     DetectedEntity,
     EmbeddingRecord,
     EmbeddingSet,
+    Extractor,
     InferenceSet,
     InferredRelation,
-    Extractor,
     Source,
     embeddings_signature,
 )
@@ -32,7 +32,9 @@ def _doc() -> DataObjectDocument:
         extractor=Extractor(name="test"),
         n_pages=1,
         blocks=[
-            Block("p1", BlockKind.PARAGRAPH, "feature vectors phi(x).", page=1, order=0),
+            Block(
+                "p1", BlockKind.PARAGRAPH, "feature vectors phi(x).", page=1, order=0
+            ),
         ],
     ).recompute_offsets()
 
@@ -45,7 +47,9 @@ def test_v1_file_loads_without_derived_layers():
         "extractor": {"name": "docling"},
         "n_pages": 1,
         "pages": [{"number": 1}],
-        "blocks": [{"id": "b", "kind": "paragraph", "text": "hola", "page": 1, "order": 0}],
+        "blocks": [
+            {"id": "b", "kind": "paragraph", "text": "hola", "page": 1, "order": 0}
+        ],
         "schema_version": "data_object/v1",
     }
     dod = DataObjectDocument.from_dict(v1)
@@ -61,24 +65,38 @@ def test_embeddings_roundtrip_and_signature_lookup():
         strategy="section",
         chunk_size=1500,
         encoder_info="sbert",
-        records=[EmbeddingRecord(char_start=0, char_end=23, vector=[0.1, 0.2], dims=2, order=1, page=1)],
+        records=[
+            EmbeddingRecord(
+                char_start=0, char_end=23, vector=[0.1, 0.2], dims=2, order=1, page=1
+            )
+        ],
     )
     dod.add_embeddings(emb)
 
     dod2 = DataObjectDocument.from_json(dod.to_json())
-    got = dod2.get_embeddings(model="all-MiniLM-L6-v2", strategy="section", chunk_size=1500)
+    got = dod2.get_embeddings(
+        model="all-MiniLM-L6-v2", strategy="section", chunk_size=1500
+    )
     assert got is not None
     assert got.records[0].vector == [0.1, 0.2]
     assert got.signature() == embeddings_signature("all-MiniLM-L6-v2", "section", 1500)
     # firma que no existe → None
-    assert dod2.get_embeddings(model="other", strategy="section", chunk_size=1500) is None
+    assert (
+        dod2.get_embeddings(model="other", strategy="section", chunk_size=1500) is None
+    )
 
 
 def test_add_embeddings_replaces_same_signature():
     dod = _doc()
     dod.add_embeddings(EmbeddingSet(model="m", strategy="section", chunk_size=1500))
-    dod.add_embeddings(EmbeddingSet(model="m", strategy="section", chunk_size=1500,
-                                    records=[EmbeddingRecord(0, 1, [1.0], 1)]))
+    dod.add_embeddings(
+        EmbeddingSet(
+            model="m",
+            strategy="section",
+            chunk_size=1500,
+            records=[EmbeddingRecord(0, 1, [1.0], 1)],
+        )
+    )
     assert len(dod.embeddings) == 1  # reemplazo por firma
     assert len(dod.embeddings[0].records) == 1
     # firma distinta convive
@@ -90,9 +108,27 @@ def test_inference_layer_roundtrip_by_family():
     dod = _doc()
     inf = InferenceSet(
         family="llm",
-        entities=[DetectedEntity(name="feature vectors", type="CONCEPT", char_start=0, char_end=15)],
-        relations=[InferredRelation(subject="phi(x)", predicate="CALLED", object="feature vectors", confidence=1.0)],
-        facts=[{"id": "f1", "subject": "c1", "predicate": "MENTIONS", "object": "feature vectors"}],
+        entities=[
+            DetectedEntity(
+                name="feature vectors", type="CONCEPT", char_start=0, char_end=15
+            )
+        ],
+        relations=[
+            InferredRelation(
+                subject="phi(x)",
+                predicate="CALLED",
+                object="feature vectors",
+                confidence=1.0,
+            )
+        ],
+        facts=[
+            {
+                "id": "f1",
+                "subject": "c1",
+                "predicate": "MENTIONS",
+                "object": "feature vectors",
+            }
+        ],
     )
     dod.add_inference(inf)
 

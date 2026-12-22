@@ -39,14 +39,18 @@ def test_load_csv_normalizes_nulls(loader, tmp_path):
     assert t.rows[0]["b"] is None  # celda vacía → None (no NaN)
 
 
-@pytest.mark.skipif(not (FIXTURES / "orders_fk.csv").exists(), reason="corpus no generado")
+@pytest.mark.skipif(
+    not (FIXTURES / "orders_fk.csv").exists(), reason="corpus no generado"
+)
 def test_load_corpus_csv(loader):
     tables = loader.load(FIXTURES / "orders_fk.csv")
     assert len(tables) == 1
     assert tables[0].n_rows == 80
 
 
-@pytest.mark.skipif(not (FIXTURES / "shop_relational.xlsx").exists(), reason="corpus no generado")
+@pytest.mark.skipif(
+    not (FIXTURES / "shop_relational.xlsx").exists(), reason="corpus no generado"
+)
 def test_load_xlsx_multisheet(loader):
     tables = loader.load(FIXTURES / "shop_relational.xlsx")
     names = {t.name for t in tables}

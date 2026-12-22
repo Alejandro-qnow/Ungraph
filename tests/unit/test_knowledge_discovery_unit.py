@@ -76,11 +76,21 @@ def test_find_topological_candidates_maps_similarity_rows():
     exists_false.single.return_value = {"exists": False}
     stream_rows = [{"source_name": "Alpha", "target_name": "Beta", "similarity": 0.8}]
 
-    session.run.side_effect = [version_ok, exists_false, MagicMock(), stream_rows, MagicMock()]
+    session.run.side_effect = [
+        version_ok,
+        exists_false,
+        MagicMock(),
+        stream_rows,
+        MagicMock(),
+    ]
 
-    candidates = find_topological_candidates(driver, database="neo4j", similarity_cutoff=0.1)
+    candidates = find_topological_candidates(
+        driver, database="neo4j", similarity_cutoff=0.1
+    )
 
-    assert candidates == [{"source_name": "Alpha", "target_name": "Beta", "similarity": 0.8}]
+    assert candidates == [
+        {"source_name": "Alpha", "target_name": "Beta", "similarity": 0.8}
+    ]
 
 
 def test_find_priority_relations_ranks_by_span_and_excludes_unscored_entities():
@@ -155,18 +165,27 @@ def test_detect_entity_communities_attributed_adds_semantic_edge_and_cleans_up()
 
     session.run.side_effect = [
         _result(single_val={"v": "2.24.0"}),  # version check
-        _result(rows=[{"name": "Alpha", "freq": 3}, {"name": "Beta", "freq": 2}]),  # freq
+        _result(
+            rows=[{"name": "Alpha", "freq": 3}, {"name": "Beta", "freq": 2}]
+        ),  # freq
         _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding Alpha
         _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding Beta
         _result(),  # MERGE arista semantica scratch Alpha-Beta
         _result(single_val={"exists": False}),  # graph.exists
         _result(),  # graph.project
-        _result(rows=[{"name": "Alpha", "communityId": 0}, {"name": "Beta", "communityId": 0}]),  # louvain
+        _result(
+            rows=[
+                {"name": "Alpha", "communityId": 0},
+                {"name": "Beta", "communityId": 0},
+            ]
+        ),  # louvain
         _result(),  # graph.drop (finally interno)
         _result(),  # DELETE aristas scratch (finally externo)
     ]
 
-    result = detect_entity_communities_attributed(driver, database="neo4j", semantic_similarity_threshold=0.75)
+    result = detect_entity_communities_attributed(
+        driver, database="neo4j", semantic_similarity_threshold=0.75
+    )
 
     assert result == {"Alpha": 0, "Beta": 0}
     # Las 10 llamadas esperadas se consumieron (incluye el cleanup de aristas scratch).
@@ -208,7 +227,9 @@ def test_find_embedding_bridge_candidates_finds_cross_community_similarity():
         _result(single_val={"connected": False}),  # shortestPath Kernel-AgentBench
     ]
 
-    candidates = find_embedding_bridge_candidates(driver, database="neo4j", similarity_threshold=0.75)
+    candidates = find_embedding_bridge_candidates(
+        driver, database="neo4j", similarity_threshold=0.75
+    )
 
     assert len(candidates) == 1
     assert candidates[0]["source_name"] == "Kernel"
@@ -225,15 +246,24 @@ def test_find_embedding_bridge_candidates_skips_pairs_already_connected():
         _result(single_val={"v": "2.24.0"}),
         _result(single_val={"exists": False}),
         _result(),
-        _result(rows=[{"name": "Kernel", "communityId": 0}, {"name": "AgentBench", "communityId": 1}]),
+        _result(
+            rows=[
+                {"name": "Kernel", "communityId": 0},
+                {"name": "AgentBench", "communityId": 1},
+            ]
+        ),
         _result(),
-        _result(rows=[{"name": "Kernel", "span": 3}, {"name": "AgentBench", "span": 3}]),
+        _result(
+            rows=[{"name": "Kernel", "span": 3}, {"name": "AgentBench", "span": 3}]
+        ),
         _result(rows=[{"emb": [1.0, 0.0]}]),
         _result(rows=[{"emb": [1.0, 0.0]}]),
         _result(single_val={"connected": True}),  # ya hay camino -> se descarta
     ]
 
-    candidates = find_embedding_bridge_candidates(driver, database="neo4j", similarity_threshold=0.75)
+    candidates = find_embedding_bridge_candidates(
+        driver, database="neo4j", similarity_threshold=0.75
+    )
 
     assert candidates == []
 
@@ -259,13 +289,20 @@ def test_find_embedding_bridge_candidates_filters_table_fragment_noise():
         ),
         _result(),
         _result(
-            rows=[{"name": "Digital Card Game 40.9", "span": 3}, {"name": "AgentBench", "span": 3}]
+            rows=[
+                {"name": "Digital Card Game 40.9", "span": 3},
+                {"name": "AgentBench", "span": 3},
+            ]
         ),
-        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding AgentBench (unica representativa sobreviviente)
+        _result(
+            rows=[{"emb": [1.0, 0.0]}]
+        ),  # embedding AgentBench (unica representativa sobreviviente)
         # sin pareja cross-comunidad posible (unico nombre en `embeddings`) -> sin llamadas de pares
     ]
 
-    candidates = find_embedding_bridge_candidates(driver, database="neo4j", similarity_threshold=0.75)
+    candidates = find_embedding_bridge_candidates(
+        driver, database="neo4j", similarity_threshold=0.75
+    )
 
     assert candidates == []
 

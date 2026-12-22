@@ -6,9 +6,9 @@ import pytest
 
 from ungraph.core.configuration import (
     Settings,
+    resolve_openai_model_for_inference_context,
     resolve_openai_model_for_inference_domain_questions,
     resolve_openai_model_for_inference_extraction,
-    resolve_openai_model_for_inference_context,
 )
 
 pytestmark = pytest.mark.unit

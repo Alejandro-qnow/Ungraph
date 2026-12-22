@@ -59,7 +59,8 @@ def test_heuristic_classifies_roles():
 
 def test_fk_target_label_derivation():
     table = TabularData(
-        name="t", columns=["t_id", "physician_id"],
+        name="t",
+        columns=["t_id", "physician_id"],
         rows=[{"t_id": i, "physician_id": i % 3} for i in range(1, 30)],
     )
     svc = HeuristicSchemaInferenceService()
@@ -101,8 +102,12 @@ def test_llm_disambiguates_low_confidence_column():
         rows.append({"id": i, "label": f"grp{i % 8}"})  # 8 grupos: baja confianza
     table = TabularData(name="t", columns=["id", "label"], rows=rows)
     heur = HeuristicSchemaInferenceService()
-    llm = _FakeLLM('{"decisions":[{"column":"label","role":"dimension","target_label":"Label","relationship_type":"HAS_LABEL","rationale":"categoría"}]}')
-    hybrid = LlmSchemaInferenceService(heuristic=heur, llm=llm, confidence_threshold=0.95)
+    llm = _FakeLLM(
+        '{"decisions":[{"column":"label","role":"dimension","target_label":"Label","relationship_type":"HAS_LABEL","rationale":"categoría"}]}'
+    )
+    hybrid = LlmSchemaInferenceService(
+        heuristic=heur, llm=llm, confidence_threshold=0.95
+    )
     out = hybrid.propose_schema(table, hybrid.profile(table))
     label = next(c for c in out.columns if c.column == "label")
     assert llm.calls == 1
@@ -118,7 +123,11 @@ def test_llm_error_falls_back_to_heuristic():
     table = _orders_table()
     heur = HeuristicSchemaInferenceService()
     base = heur.propose_schema(table, heur.profile(table))
-    hybrid = LlmSchemaInferenceService(heuristic=heur, llm=_BoomLLM(), confidence_threshold=1.0)
+    hybrid = LlmSchemaInferenceService(
+        heuristic=heur, llm=_BoomLLM(), confidence_threshold=1.0
+    )
     out = hybrid.propose_schema(table, hybrid.profile(table))
     # ante error del LLM, se conserva la propuesta heurística
-    assert {c.column: c.role for c in out.columns} == {c.column: c.role for c in base.columns}
+    assert {c.column: c.role for c in out.columns} == {
+        c.column: c.role for c in base.columns
+    }

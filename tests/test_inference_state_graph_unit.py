@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from langchain_core.documents import Document
-from langchain_community.graphs.graph_document import GraphDocument
-
 import pytest
+from langchain_community.graphs.graph_document import GraphDocument
+from langchain_core.documents import Document
 
 from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.services.document_context_service import DocumentContextService
 from ungraph.domain.services.domain_question_service import DomainQuestionService
 from ungraph.domain.value_objects.document_context import DocumentContext
-from ungraph.infrastructure.agents.inference_state_graph import build_llm_extraction_graph
+from ungraph.infrastructure.agents.inference_state_graph import (
+    build_llm_extraction_graph,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -94,7 +95,9 @@ def test_extraction_graph_spacy_hints_prefix_when_service_provided(mocker) -> No
     class FakeSpacy:
         def extract_entities(self, chunk):
             return [
-                Entity(id="e1", name="Acme Corp", type="ORGANIZATION", mentions=[chunk.id]),
+                Entity(
+                    id="e1", name="Acme Corp", type="ORGANIZATION", mentions=[chunk.id]
+                ),
             ]
 
     compiled = build_llm_extraction_graph(

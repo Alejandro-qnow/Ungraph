@@ -55,12 +55,14 @@ def test_reasoning_from_cognitive_filters_keys():
 
 def test_composite_score_rewards_quality_penalizes_hallucination():
     good = build_scorecard(
-        "kg", {"inference": "llm"},
+        "kg",
+        {"inference": "llm"},
         transform={"entity_recall": 1.0, "relation_pair_recall": 1.0},
         reasoning={"f1": 0.9, "hallucination_rate": 0.05},
     )
     bad = build_scorecard(
-        "kg", {"inference": "ner"},
+        "kg",
+        {"inference": "ner"},
         transform={"entity_recall": 1.0, "relation_pair_recall": 0.4},
         reasoning={"f1": 0.3, "hallucination_rate": 0.8},
     )
@@ -78,8 +80,12 @@ def test_composite_ignores_absent_metrics():
 
 
 def test_json_roundtrip_and_ranking():
-    a = build_scorecard("kg", {"inference": "llm"}, reasoning={"f1": 0.9, "hallucination_rate": 0.1})
-    b = build_scorecard("kg", {"inference": "ner"}, reasoning={"f1": 0.5, "hallucination_rate": 0.5})
+    a = build_scorecard(
+        "kg", {"inference": "llm"}, reasoning={"f1": 0.9, "hallucination_rate": 0.1}
+    )
+    b = build_scorecard(
+        "kg", {"inference": "ner"}, reasoning={"f1": 0.5, "hallucination_rate": 0.5}
+    )
     ranked = rank_scorecards([b, a])
     assert ranked[0].architecture["inference"] == "llm"  # mejor primero
 
@@ -95,6 +101,12 @@ def test_evidence_and_probe_adapters():
     rag = rag_qa_from_probe_eval({"answer_correctness": 0.5, "n_probes": 2})
     assert rag["answer_correctness"] == 0.5
     extract = extract_from_chunking_downstream(
-        {"n_chunks": 3, "mrr": 0.8, "hit_rate": {"5": 1.0, "1": 0.5}, "probes_total": 2, "probes_covered": 2}
+        {
+            "n_chunks": 3,
+            "mrr": 0.8,
+            "hit_rate": {"5": 1.0, "1": 0.5},
+            "probes_total": 2,
+            "probes_covered": 2,
+        }
     )
     assert extract["mrr"] == 0.8 and extract["hit_at_k"] == 1.0

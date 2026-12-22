@@ -1,4 +1,5 @@
 import re
+
 from src.infrastructure.services.graphrag_search_patterns import GraphRAGSearchPatterns
 
 
@@ -9,7 +10,7 @@ def test_parent_child_query_structure():
         parent_label="Page",
         child_label="Chunk",
         relationship_type="HAS_CHUNK",
-        limit=3
+        limit=3,
     )
 
     # Debe contener WITH que agrega children

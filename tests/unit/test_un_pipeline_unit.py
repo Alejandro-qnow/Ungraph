@@ -79,10 +79,13 @@ def test_run_retries_only_failed_paths_until_ok():
     first = [(Path("a.md"), "ok", "uid-1"), (Path("b.md"), "error", "boom")]
     second = [(Path("b.md"), "ok", "uid-2")]
     fake_bulk = _fake_bulk([first, second])
-    with patch(
-        "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
-        return_value=fake_bulk,
-    ), patch("time.sleep"):
+    with (
+        patch(
+            "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
+            return_value=fake_bulk,
+        ),
+        patch("time.sleep"),
+    ):
         pipeline = UnPipeline(
             sources=["a.md", "b.md"],
             target={"database": "x", "ensure_database": False},
@@ -101,10 +104,13 @@ def test_run_retries_only_failed_paths_until_ok():
 def test_run_retry_exhausts_attempts_keeps_error():
     always_error = [Path("a.md"), "error", "boom"]
     fake_bulk = _fake_bulk([[tuple(always_error)], [tuple(always_error)]])
-    with patch(
-        "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
-        return_value=fake_bulk,
-    ), patch("time.sleep"):
+    with (
+        patch(
+            "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
+            return_value=fake_bulk,
+        ),
+        patch("time.sleep"),
+    ):
         pipeline = UnPipeline(
             sources=["a.md"],
             target={"database": "x", "ensure_database": False},
@@ -119,10 +125,13 @@ def test_run_retry_exhausts_attempts_keeps_error():
 def test_settings_override_never_calls_configure():
     outcomes = [(Path("a.md"), "ok", "uid-1")]
     fake_bulk = _fake_bulk([outcomes])
-    with patch(
-        "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
-        return_value=fake_bulk,
-    ), patch("ungraph.core.configuration.configure") as fake_configure:
+    with (
+        patch(
+            "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
+            return_value=fake_bulk,
+        ),
+        patch("ungraph.core.configuration.configure") as fake_configure,
+    ):
         pipeline = UnPipeline(
             sources=["a.md"],
             target={"database": "x", "ensure_database": False},
@@ -136,10 +145,13 @@ def test_settings_override_never_calls_configure():
 def test_ensure_database_false_skips_graph_session():
     outcomes = [(Path("a.md"), "ok", "uid-1")]
     fake_bulk = _fake_bulk([outcomes])
-    with patch(
-        "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
-        return_value=fake_bulk,
-    ), patch("ungraph.utils.graph_operations.graph_session") as fake_session:
+    with (
+        patch(
+            "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
+            return_value=fake_bulk,
+        ),
+        patch("ungraph.utils.graph_operations.graph_session") as fake_session,
+    ):
         pipeline = UnPipeline(
             sources=["a.md"],
             target={"database": "x", "ensure_database": False},
@@ -157,11 +169,12 @@ def test_ensure_database_true_creates_and_polls_online():
     fake_driver.session.return_value.__enter__.return_value = fake_session_cm
     fake_session_cm.run.return_value.data.return_value = [{"currentStatus": "online"}]
 
-    with patch(
-        "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
-        return_value=fake_bulk,
-    ), patch(
-        "ungraph.utils.graph_operations.graph_session", return_value=fake_driver
+    with (
+        patch(
+            "ungraph.application.un_pipeline.create_bulk_ingest_documents_use_case",
+            return_value=fake_bulk,
+        ),
+        patch("ungraph.utils.graph_operations.graph_session", return_value=fake_driver),
     ):
         pipeline = UnPipeline(sources=["a.md"], target={"database": "x"})
         pipeline.run()

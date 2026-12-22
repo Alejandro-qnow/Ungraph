@@ -51,10 +51,17 @@ def test_entity_recall_fuzzy_respects_min_length():
 
 
 def test_relation_pair_recall_fuzzy():
-    pairs = [{"subject": "Clifford+T", "object": "Differentiable Quantum Architecture Search (DiffQAS)"}]
+    pairs = [
+        {
+            "subject": "Clifford+T",
+            "object": "Differentiable Quantum Architecture Search (DiffQAS)",
+        }
+    ]
     m_exact = relation_pair_recall_from_names(pairs, ["Clifford", "DiffQAS"])
     assert m_exact["relation_pair_recall"] == 0.0
-    m_fuzzy = relation_pair_recall_from_names(pairs, ["Clifford", "DiffQAS"], fuzzy=True)
+    m_fuzzy = relation_pair_recall_from_names(
+        pairs, ["Clifford", "DiffQAS"], fuzzy=True
+    )
     assert m_fuzzy["relation_pair_recall"] == 1.0
 
 
