@@ -194,7 +194,7 @@ The **Inference** phase distinguishes ETI from traditional ETL. It generates nor
 - **NER** (available): spaCy; facts `(chunk_id, "MENTIONS", entity_name)` + co-occurrence. Requires `ungraph[infer]` / `ungraph[infer-en]`.
 - **pattern** (available): deterministic Title-Case lexical + co-occurrence (`extraction_method=lexical_pattern`); no API key.
 - **LLM** (experimental): language-model extraction for richer relations (`OPENAI_API_KEY` / `UNGRAPH_OPENAI_API_KEY`).
-- **Hybrid** (planned): NER hints → LLM (`NotImplementedError` today).
+- **Hybrid** (experimental): local entities (GLiNER + spaCy) plus typed relations proposed by an external process (agent, person or batch) and verified against the text before they reach the graph.
 
 **Traceability:** Inferred facts include provenance so you can trace them to document / page / chunk.
 

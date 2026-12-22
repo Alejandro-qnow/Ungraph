@@ -83,9 +83,64 @@ print(s.neo4j_uri, s.neo4j_user, s.neo4j_database, s.embedding_model, s.inferenc
 | `ner` | spaCy NER (default) |
 | `pattern` | inferencia léxica simbólica |
 | `llm` | extracción LLM vía OpenAI-compatible (`UNGRAPH_OPENAI_*` / `OPENAI_*`) |
-| `hybrid` | **no implementado** — `NotImplementedError` |
+| `gliner` | NER zero-shot con GLiNER (`ungraph[infer-gliner]`) |
+| `hybrid` | **experimental** — entidades de GLiNER + spaCy; relaciones tipadas por un proceso externo, verificadas contra el texto |
 
 Ollama (`UNGRAPH_OLLAMA_*`) está reservado; `inference_mode=llm` usa el cliente OpenAI-compatible hoy.
+
+### Modo `hybrid` (experimental)
+
+Escalera de costo: las entidades salen de extractores locales (GLiNER si está instalado,
+y spaCy); las relaciones tipadas las propone un proceso externo —un agente, una persona o
+un lote— y Ungraph las verifica antes de escribirlas. Una relación se descarta si su tipo
+no está en el esquema o si su evidencia no aparece literal en el chunk.
+
+| Campo | Uso |
+|-------|-----|
+| `inference_hybrid_queue_dir` | directorio de la cola JSONL; sin él, el modo solo extrae entidades |
+| `inference_hybrid_relation_types` | tipos permitidos; por defecto, los del perfil de ontología |
+| `inference_hybrid_schema_id` | id del esquema registrado en la cola (`default`) |
+| `inference_hybrid_use_gliner` | sumar GLiNER a spaCy (`True`) |
+| `inference_hybrid_noun_phrases` | sumar frases nominales como candidatas (`False`); ver abajo |
+| `inference_hybrid_min_curated_score` | mínimo de `confianza × fiabilidad del tipo` para marcar `Curated` (`0.4`) |
+| `inference_hybrid_min_type_reviews` | revisiones mínimas de un tipo antes de confiar en él (`3`) |
+| `inference_gliner_model` | checkpoint de GLiNER; para español, uno multilingüe como `urchade/gliner_multi-v2.1` |
+
+**Límites de entidad.** Las relaciones solo pueden conectar entidades candidatas. Los
+extractores de nombres no proponen conceptos comunes ("lenguaje de marcado") y suelen
+partir nombres compuestos ("métrica de información de Fisher"). Con
+`inference_hybrid_noun_phrases=True`, `NounPhraseCandidateService` suma las frases
+nominales de spaCy y su extensión con `de` / `of`, sin cruzar comas ni cláusulas. Más
+relaciones quedan al alcance, a cambio de alrededor del doble de candidatas por chunk
+(más texto para quien resuelve las tareas). Las frases nominales son apoyo para las
+relaciones, no entidades por sí mismas: solo entran en el grafo las que terminan como
+extremo de una relación, también cuando la relación llega después por la cola.
+
+La ingesta deja una tarea por chunk con al menos dos entidades. Cuando llegan las
+respuestas, se aplican al grafo:
+
+```python
+from ungraph.application.dependencies import create_apply_deferred_relations_use_case
+
+result = create_apply_deferred_relations_use_case(settings).execute()
+print(result.tasks_applied, result.relations_saved, result.by_state)
+```
+
+Cada relación guarda su `evidence` y su `curation_state` (`Curated` o `Extracted`). Los
+tipos inversos, las reglas de cadena y las implicaciones se declaran en `RelationSchema`;
+las relaciones que derivan se guardan con `extraction_method="hybrid:rule"`.
+
+**Zona gris y revisión.** Que la evidencia sea literal no garantiza que la relación sea
+correcta. Un crítico (agente o persona) puede registrar veredictos con
+`queue.submit_review(RelationReview(...))`; no cuentan los veredictos de quien extrajo
+la misma tarea (`reviewer` igual al `agent` de la respuesta), porque no son
+independientes. Con revisiones en la cola, `Curated` exige, además de que ambos extremos
+aparezcan en la evidencia, que el tipo de la relación tenga al menos `inference_hybrid_min_type_reviews` revisiones
+y que su confianza multiplicada por la fiabilidad del tipo llegue a
+`inference_hybrid_min_curated_score`; el resto queda en `Extracted`. Ninguna de las dos
+señales por separado es estable en todos los corpus; el producto sí lo es más. `HybridInferenceService.review_order` ordena la zona gris: primero los tipos
+de los que menos se sabe. La fiabilidad depende del dominio y de cómo se anota, así que
+conviene aprenderla con revisiones del propio corpus.
 
 ## Errores de configuración
 
@@ -104,7 +159,6 @@ Casos frecuentes:
 |---------|--------|
 | URI / password ausentes | `configure` o env |
 | `AuthError` Neo4j | revisar URI/usuario/password |
-| `NotImplementedError` con `hybrid` | usar `ner`, `pattern` o `llm` |
 | Fallo LLM | clave/modelo/base_url; modo `ner` como fallback operativo |
 
 ```python

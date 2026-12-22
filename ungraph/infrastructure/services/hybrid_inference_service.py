@@ -20,14 +20,26 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
    texto o con un tipo no permitido, la relación es ``Invalid``; si sus dos extremos son
    candidatos y aparecen en la evidencia, ``Curated``; el resto queda ``Extracted``
    (zona gris, para revisión).
+6. **Fiabilidad por tipo aprendida de revisiones** (``TypeReliability``, opcional): que
+   los extremos aparezcan en la evidencia no distingue bien una relación correcta de una
+   incorrecta, y ni la confianza que declara el extractor ni la fiabilidad del tipo
+   alcanzan por separado en todos los corpus. Con veredictos de un crítico (un agente o
+   una persona distinta de quien extrajo), cada tipo de relación acumula aciertos;
+   ``Curated`` pasa a exigir, además de la verificación textual, un tipo revisado y que
+   ``confianza × fiabilidad del tipo`` llegue a ``min_curated_score``, y
+   ``review_order`` pone primero lo que más informa revisar. La fiabilidad depende del
+   dominio y de cómo se anota: se aprende con revisiones del propio corpus.
+
+Las relaciones derivadas por reglas se guardan con ``extraction_method="hybrid:rule"``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Protocol, Sequence, Tuple
 
 from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.entities.entity import Entity
@@ -112,6 +124,71 @@ def complete_inverses(relations: Sequence[SubmittedRelation], schema: RelationSc
     return out
 
 
+DERIVED_REASONS = ("implicación", "cadena", "inversa")
+
+#: extractores que proponen candidatas de apoyo, no entidades con nombre
+SUPPORT_EXTRACTION_METHODS = ("noun_phrase",)
+
+
+def is_support_candidate(entity: Entity) -> bool:
+    method = (entity.extraction_method or "").split(":")[-1]
+    return method in SUPPORT_EXTRACTION_METHODS
+
+
+def mention_fact(chunk_id: str, name: str, entity_type: Optional[str], score: Optional[float]) -> Fact:
+    """Hecho ``(chunk, MENTIONS, entidad)`` con id determinista por chunk y mención."""
+    digest = hashlib.sha1(f"{chunk_id}|{normalize_mention(name)}".encode("utf-8")).hexdigest()[:12]
+    return Fact(
+        id=f"fact_{digest}",
+        subject=chunk_id,
+        predicate="MENTIONS",
+        object=name,
+        confidence=score if score is not None else 0.75,
+        provenance_ref=chunk_id,
+        object_entity_type=entity_type,
+    )
+
+
+@dataclass
+class TypeReliability:
+    """Fiabilidad de cada tipo de relación según veredictos de revisión.
+
+    La estimación es la media de una Beta(1, 1): ``(aciertos + 1) / (revisiones + 2)``.
+    """
+
+    counts: Dict[str, List[int]] = field(default_factory=dict)
+
+    def update(self, relation_type: str, correct: bool) -> None:
+        c = self.counts.setdefault(normalize_relation_type(relation_type), [0, 0])
+        c[0] += int(bool(correct))
+        c[1] += 1
+
+    @classmethod
+    def from_verdicts(cls, verdicts: Iterable[Tuple[str, bool]]) -> "TypeReliability":
+        out = cls()
+        for relation_type, correct in verdicts:
+            out.update(relation_type, correct)
+        return out
+
+    def reviews(self, relation_type: str) -> int:
+        return self.counts.get(normalize_relation_type(relation_type), [0, 0])[1]
+
+    def score(self, relation_type: str) -> float:
+        hits, total = self.counts.get(normalize_relation_type(relation_type), [0, 0])
+        return (hits + 1) / (total + 2)
+
+    def is_reliable(self, relation_type: str, min_score: float, min_reviews: int) -> bool:
+        return self.reviews(relation_type) >= min_reviews and self.score(relation_type) >= min_score
+
+    def review_priority(self, relation_type: str, min_reviews: int) -> float:
+        """Más alta cuanto menos se sabe del tipo: sin revisiones suficientes, o con una
+        fiabilidad cerca de 0,5."""
+        n = self.reviews(relation_type)
+        if n < min_reviews:
+            return 1.0 + (min_reviews - n) / max(1, min_reviews)
+        return 1.0 - abs(self.score(relation_type) - 0.5) * 2
+
+
 @dataclass(frozen=True)
 class VerifiedRelation:
     relation: SubmittedRelation
@@ -180,6 +257,9 @@ class HybridInferenceService(InferenceService):
         complete_inverse_relations: bool = True,
         apply_chain_rules: bool = True,
         max_chain_iterations: int = 5,
+        type_reliability: Optional[TypeReliability] = None,
+        min_curated_score: float = 0.4,
+        min_type_reviews: int = 3,
     ) -> None:
         if not entity_extractors:
             raise ValueError("HybridInferenceService necesita al menos un extractor de entidades")
@@ -192,7 +272,13 @@ class HybridInferenceService(InferenceService):
         self.complete_inverse_relations = complete_inverse_relations
         self.apply_chain_rules = apply_chain_rules
         self.max_chain_iterations = max_chain_iterations
+        self.type_reliability = type_reliability
+        self.min_curated_score = min_curated_score
+        self.min_type_reviews = min_type_reviews
         self.stats: Dict[str, int] = {"chunks": 0, "escalated": 0, "deferred": 0}
+        # extremos de relaciones aceptadas por chunk: una candidata que solo sirve de
+        # apoyo (p. ej. una frase nominal) se persiste solo si participa en una relación
+        self._endpoints: Dict[str, set] = {}
 
     # -- escalones 0-1: entidades ---------------------------------------------
     def extract_entities(self, chunk: Chunk) -> List[Entity]:
@@ -250,7 +336,11 @@ class HybridInferenceService(InferenceService):
         if submitted is None:
             self.stats["deferred"] += 1
             return []
-        return self.relations_from_submission(chunk, entities, submitted)
+        relations = self.relations_from_submission(chunk, entities, submitted)
+        self._endpoints.setdefault(chunk.id, set()).update(
+            normalize_mention(n) for r in relations for n in (r.source_entity_name, r.target_entity_name)
+        )
+        return relations
 
     def relations_from_submission(
         self, chunk: Chunk, entities: Sequence[Entity], submitted: Sequence[SubmittedRelation]
@@ -270,6 +360,15 @@ class HybridInferenceService(InferenceService):
             if v.state == INVALID and not self.keep_invalid:
                 continue
             r = v.relation
+            state = v.state
+            if state != INVALID and self.type_reliability is not None:
+                confidence = r.confidence if r.confidence is not None else self.default_confidence
+                reviewed = self.type_reliability.reviews(r.type) >= self.min_type_reviews
+                score = confidence * self.type_reliability.score(r.type)
+                # la fiabilidad solo restringe: Curated sigue exigiendo la verificación textual
+                passes = reviewed and score >= self.min_curated_score
+                state = CURATED if state == CURATED and passes else EXTRACTED
+            derived = any(reason in DERIVED_REASONS for reason in v.reasons)
             src = by_name.get(normalize_mention(r.head))
             tgt = by_name.get(normalize_mention(r.tail))
             relations.append(
@@ -280,14 +379,44 @@ class HybridInferenceService(InferenceService):
                     relation_type=r.type,
                     confidence=r.confidence if r.confidence is not None else self.default_confidence,
                     provenance_ref=chunk.id,
-                    extraction_method="hybrid",
+                    extraction_method="hybrid:rule" if derived else "hybrid",
                     source_entity_name=src.name if src else r.head,
                     target_entity_name=tgt.name if tgt else r.tail,
-                    curation_state=v.state,
+                    curation_state=state,
                     evidence=r.evidence or None,
                 )
             )
         return relations
+
+    def review_order(self, relations: Sequence[Relation]) -> List[Relation]:
+        """Relaciones de la zona gris (``Extracted``), primero las que más informa revisar:
+        tipos sin revisiones suficientes o con fiabilidad dudosa, y a igual tipo, las de
+        menor confianza."""
+        reliability = self.type_reliability or TypeReliability()
+        gray = [r for r in relations if r.curation_state == EXTRACTED]
+        return sorted(
+            gray,
+            key=lambda r: (
+                -reliability.review_priority(r.relation_type, self.min_type_reviews),
+                r.confidence if r.confidence is not None else 0.0,
+            ),
+        )
+
+    def relations_from_task(self, task: RelationTask, submitted: Sequence[SubmittedRelation]) -> List[Relation]:
+        """Como ``relations_from_submission``, pero reconstruye chunk y entidades desde la
+        tarea encolada: sirve para procesar respuestas que llegan después de la ingesta."""
+        chunk = Chunk(id=task.chunk_id, page_content=task.text, metadata={})
+        entities = [
+            Entity(
+                id=f"entity_{uuid.uuid4().hex[:8]}",
+                name=c.name,
+                type=c.type or "Entity",
+                mentions=[task.chunk_id],
+                quality_score=c.score,
+            )
+            for c in task.entities
+        ]
+        return self.relations_from_submission(chunk, entities, submitted)
 
     def _with_chains(self, verified: List[VerifiedRelation]) -> List[VerifiedRelation]:
         """Aplica implicaciones y reglas de cadena del esquema hasta un punto fijo (o
@@ -372,15 +501,21 @@ class HybridInferenceService(InferenceService):
         if not chunk or not chunk.page_content:
             raise ValueError("Chunk cannot be empty")
         ents = entities if entities is not None else self.extract_entities(chunk)
+        used = self._endpoints.pop(chunk.id, set())
         return [
-            Fact(
-                id=f"fact_{uuid.uuid4().hex[:8]}",
-                subject=chunk.id,
-                predicate="MENTIONS",
-                object=e.name,
-                confidence=e.quality_score if e.quality_score is not None else 0.75,
-                provenance_ref=chunk.id,
-                object_entity_type=e.type,
-            )
+            mention_fact(chunk.id, e.name, e.type, e.quality_score)
             for e in ents
+            if not is_support_candidate(e) or normalize_mention(e.name) in used
         ]
+
+    def mention_facts_for(self, task: RelationTask, relations: Sequence[Relation]) -> List[Fact]:
+        """Hechos ``MENTIONS`` de los extremos de relaciones que llegan tarde, para que
+        existan en el grafo aunque la ingesta no los haya persistido (p. ej. frases
+        nominales). Los ids son deterministas: repetir la operación no duplica nada."""
+        types = {normalize_mention(c.name): (c.type, c.score) for c in task.entities}
+        names = {n: None for r in relations for n in (r.source_entity_name, r.target_entity_name) if n}
+        out = []
+        for name in names:
+            etype, score = types.get(normalize_mention(name), (None, None))
+            out.append(mention_fact(task.chunk_id, name, etype or "Entity", score))
+        return out

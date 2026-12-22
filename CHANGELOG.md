@@ -24,7 +24,7 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   un router determinista decide qué chunks necesitan relaciones tipadas, un
   `RelationExtractor` intercambiable las propone (síncrono o diferido a un agente externo)
   y `verify_relations` las marca `Curated`, `Extracted` o `Invalid` según su evidencia
-  literal, el esquema y los extremos. Aún no se arma desde `create_inference_service`.
+  literal, el esquema y los extremos.
 - `JsonlRelationTaskQueue`: cola de tareas de relaciones en archivos JSONL, para que un
   agente fuera del proceso las resuelva sin bloquear la ingesta.
 - `Relation.evidence`: frase del chunk que sustenta la relación.
@@ -32,6 +32,34 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   inversos o simétricos, reglas de cadena `(r1, r2, r3)` e implicaciones
   (`rdfs:subPropertyOf`). El modo `hybrid` las aplica de forma determinista sobre las
   relaciones aceptadas; cada hecho derivado lleva la evidencia de sus premisas.
+- `inference_mode="hybrid"` se arma desde `create_inference_service` (antes lanzaba
+  `NotImplementedError`): GLiNER + spaCy para entidades y, con
+  `inference_hybrid_queue_dir`, una tarea de relaciones por chunk. Campos nuevos:
+  `inference_hybrid_queue_dir`, `inference_hybrid_relation_types`,
+  `inference_hybrid_schema_id`, `inference_hybrid_use_gliner` e `inference_gliner_model`.
+- `ApplyDeferredRelationsUseCase` y `create_apply_deferred_relations_use_case`: aplican al
+  grafo las respuestas que llegan después de la ingesta, con la misma verificación que la
+  ruta síncrona. La cola registra qué respuesta se aplicó; una respuesta nueva se vuelve
+  a aplicar.
+- Neo4j guarda `evidence` en las relaciones inferidas.
+- Zona gris del modo `hybrid`: `RelationReview` y `JsonlRelationTaskQueue.submit_review` /
+  `list_reviews` registran veredictos de un crítico; `TypeReliability` aprende de ellos
+  la fiabilidad de cada tipo de relación. Con revisiones, `Curated` exige un tipo revisado
+  y que `confianza × fiabilidad del tipo` llegue a un umbral
+  (`inference_hybrid_min_curated_score`, `inference_hybrid_min_type_reviews`),
+  y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
+  por reglas se guardan con `extraction_method="hybrid:rule"`.
+- `NounPhraseCandidateService` (experimental) e `inference_hybrid_noun_phrases`: frases
+  nominales de spaCy, y su extensión con `de` / `of`, como entidades candidatas del modo
+  `hybrid`, para que conceptos comunes y nombres compuestos puedan entrar en relaciones.
+- Al comparar menciones (`normalize_mention`) también se ignoran los artículos iniciales
+  en español (`el`, `la`, `los`, `las`, `lo`, `un`, `una`, `unos`, `unas`).
+- `ungraph.evaluation.crossre`: cargador de CrossRE / Multi-CrossRE (relaciones anotadas de
+  forma exhaustiva por oración, seis dominios, traducciones a 26 idiomas entre ellos español).
+- `ungraph.evaluation.brat`: cargador del formato standoff de BRAT (`.txt` + `.ann`), con
+  fragmentos discontinuos y equivalencias `same-as`; sirve para corpus como eHealth-KD.
+- `ungraph.evaluation.redfm`: cargador del formato RED^FM (Babelscape), con pasajes en
+  varios idiomas, entre ellos español. Ungraph no distribuye los datos.
 
 ### Changed
 - `gliner`: el texto se pasa al modelo en ventanas de oraciones completas de hasta 64
@@ -42,6 +70,15 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   las menciones del chunk); antes se descartaba.
 
 ### Fixed
+- `hybrid`: con revisiones en la cola, una relación podía quedar `Curated` sin que sus
+  extremos aparecieran en la evidencia; la fiabilidad por tipo ahora solo restringe, y
+  `Curated` sigue exigiendo la verificación textual.
+- `hybrid`: las revisiones hechas por el mismo agente que extrajo la tarea ya no cuentan
+  para la fiabilidad por tipo.
+- `hybrid`: las frases nominales ya no se guardan como entidades salvo que sean extremo
+  de una relación, y la aplicación diferida guarda primero los extremos
+  (`mention_facts_for`) para que `save_relations` no descarte relaciones cuyas entidades
+  no estaban en el grafo.
 - El extra `infer-gliner` declara `protobuf`: sin él, cargar el modelo por defecto
   fallaba en un entorno limpio y la fábrica devolvía `None` sin inferencia.
 

@@ -10,13 +10,14 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_ARTICLES = ("the ", "a ", "an ")
+# artículos iniciales que se ignoran al comparar menciones (inglés y español)
+_ARTICLES = ("the ", "a ", "an ", "el ", "la ", "los ", "las ", "lo ", "un ", "una ", "unos ", "unas ")
 _EDGE_PUNCT = " \t\n\"'`“”‘’.,;:!?()[]{}"
 
 
 def normalize_mention(text: str) -> str:
     """Forma canónica para comparar menciones: minúsculas, NFKC, sin espacios antes de
-    signos, sin comillas/puntuación en los bordes y sin artículo inglés inicial."""
+    signos, sin comillas/puntuación en los bordes y sin artículo inicial (inglés o español)."""
     s = unicodedata.normalize("NFKC", text or "").lower()
     s = re.sub(r"\s+", " ", s).strip()
     s = re.sub(r"\s+([,.;:!?)\]}'’])", r"\1", s)

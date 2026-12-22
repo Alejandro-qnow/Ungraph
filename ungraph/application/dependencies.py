@@ -7,7 +7,7 @@ Este es el único lugar donde se crean implementaciones concretas.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from ungraph.application.use_cases.ingest_document import IngestDocumentUseCase
 from ungraph.application.use_cases.ingest_tabular import IngestTabularUseCase
@@ -271,6 +271,144 @@ def _inference_llm_allowed_schema(settings: Settings) -> tuple[list[str], list[s
     return list(p.allowed_nodes), list(p.allowed_relationships)
 
 
+def _hybrid_entity_extractors(settings: Settings, language: str) -> List[InferenceService]:
+    """Extractores de entidades del modo hybrid: GLiNER (si está instalado y activado) y
+    spaCy. Los que no están disponibles se omiten."""
+    extractors: List[InferenceService] = []
+    if getattr(settings, "inference_hybrid_use_gliner", True):
+        gliner = create_inference_service(settings.model_copy(update={"inference_mode": "gliner"}))
+        if gliner is not None:
+            extractors.append(gliner)
+    spacy_svc = create_inference_service(settings.model_copy(update={"inference_mode": "ner"}), language=language)
+    if spacy_svc is not None:
+        extractors.append(spacy_svc)
+    if getattr(settings, "inference_hybrid_noun_phrases", False):
+        import logging
+
+        from ungraph.infrastructure.services.noun_phrase_candidate_service import NounPhraseCandidateService
+
+        model_name = "en_core_web_sm" if language == "en" else "es_core_news_sm"
+        try:
+            extractors.append(NounPhraseCandidateService(model_name=model_name))
+        except (ImportError, OSError) as e:
+            logging.getLogger(__name__).warning("Frases nominales no disponibles (%s): %s", model_name, e)
+    return extractors
+
+
+def _create_hybrid_inference_service(settings: Settings, language: str = "en") -> Optional[InferenceService]:
+    import logging
+
+    from ungraph.infrastructure.services.hybrid_inference_service import (
+        DeferredRelationExtractor,
+        HybridInferenceService,
+    )
+    from ungraph.infrastructure.services.relation_task_queue import (
+        JsonlRelationTaskQueue,
+        RelationSchema,
+    )
+
+    logger = logging.getLogger(__name__)
+    extractors = _hybrid_entity_extractors(settings, language)
+    if not extractors:
+        logger.warning(
+            "Modo hybrid sin extractores de entidades: instala ungraph[infer] (spaCy) "
+            "o ungraph[infer-gliner]. Fase Inference deshabilitada."
+        )
+        return None
+
+    relation_types = getattr(settings, "inference_hybrid_relation_types", None)
+    if not relation_types:
+        _, relation_types = _inference_llm_allowed_schema(settings)
+    schema = RelationSchema(
+        schema_id=getattr(settings, "inference_hybrid_schema_id", "default") or "default",
+        relation_types=tuple(relation_types),
+    )
+
+    relation_extractor = None
+    reliability = None
+    queue_dir = getattr(settings, "inference_hybrid_queue_dir", None)
+    if queue_dir:
+        queue = JsonlRelationTaskQueue(queue_dir)
+        queue.register_schema(schema)
+        relation_extractor = DeferredRelationExtractor(queue)
+        reliability = _type_reliability_from_queue(queue)
+    else:
+        logger.info("Modo hybrid sin inference_hybrid_queue_dir: solo se extraen entidades.")
+    return HybridInferenceService(
+        extractors, relation_extractor, schema, **_hybrid_reliability_kwargs(settings, reliability)
+    )
+
+
+def _type_reliability_from_queue(queue: Any):
+    """Fiabilidad por tipo a partir de las revisiones de la cola; None si no hay ninguna."""
+    from ungraph.infrastructure.services.hybrid_inference_service import TypeReliability
+
+    reviews = queue.list_reviews() if hasattr(queue, "list_reviews") else []
+    # quien extrajo una relación no puede revisarla: su veredicto no es independiente
+    independent = []
+    for r in reviews:
+        sub = queue.get_submission(r.task_id) if r.reviewer else None
+        if sub is not None and getattr(sub, "agent", None) == r.reviewer:
+            continue
+        independent.append(r)
+    if not independent:
+        return None
+    return TypeReliability.from_verdicts((r.type, r.correct) for r in independent)
+
+
+def _hybrid_reliability_kwargs(settings: Settings, reliability: Any) -> dict:
+    return {
+        "type_reliability": reliability,
+        "min_curated_score": getattr(settings, "inference_hybrid_min_curated_score", 0.4),
+        "min_type_reviews": getattr(settings, "inference_hybrid_min_type_reviews", 3),
+    }
+
+
+def create_apply_deferred_relations_use_case(
+    settings: Optional[Settings] = None,
+    chunk_repository: Optional[Any] = None,
+    database: str = "neo4j",
+):
+    """Arma ``ApplyDeferredRelationsUseCase`` para la cola de ``inference_hybrid_queue_dir``.
+
+    Verificar respuestas no requiere extraer entidades, así que no carga GLiNER ni spaCy:
+    usa el esquema registrado en la cola. Si ``chunk_repository`` es None, usa
+    ``Neo4jChunkRepository(database=database)``.
+
+    .. warning:: Experimental.
+    """
+    from ungraph.application.use_cases.apply_deferred_relations import ApplyDeferredRelationsUseCase
+    from ungraph.infrastructure.services.hybrid_inference_service import HybridInferenceService
+    from ungraph.infrastructure.services.relation_task_queue import JsonlRelationTaskQueue
+
+    if settings is None:
+        settings = get_settings()
+    queue_dir = getattr(settings, "inference_hybrid_queue_dir", None)
+    if not queue_dir:
+        raise ValueError("inference_hybrid_queue_dir no está definido")
+    queue = JsonlRelationTaskQueue(queue_dir)
+    schema = queue.get_schema(getattr(settings, "inference_hybrid_schema_id", "default") or "default")
+    service = HybridInferenceService(
+        [_NoEntities()], None, schema, **_hybrid_reliability_kwargs(settings, _type_reliability_from_queue(queue))
+    )
+    if chunk_repository is None:
+        chunk_repository = Neo4jChunkRepository(database=database)
+    return ApplyDeferredRelationsUseCase(service, queue, chunk_repository)
+
+
+class _NoEntities(InferenceService):
+    """Marcador: al aplicar respuestas diferidas las entidades vienen de la tarea."""
+
+    def extract_entities(self, chunk):
+        return []
+
+    def extract_relations(self, chunk, entities):
+        return []
+
+    def infer_facts(self, chunk, entities=None):
+        return []
+
+
 def create_inference_service(
     settings: Optional[Settings] = None,
     language: str = "en",
@@ -284,7 +422,8 @@ def create_inference_service(
     - inference_mode="gliner": GlinerInferenceService (NER zero-shot, tipos arbitrarios)
     - inference_mode="llm": LLMInferenceService (LLM-based, experimental)
     - inference_mode="none" (o "off"/"disabled"): None, sin fase Inference
-    - inference_mode="hybrid": NotImplementedError (sin fecha; ver docs/concepts/inference-slot.md)
+    - inference_mode="hybrid": HybridInferenceService (experimental): entidades de GLiNER + spaCy y,
+      si ``inference_hybrid_queue_dir`` está definido, una tarea de relaciones por chunk
     
     Args:
         settings: Configuration settings. If None, loads from environment.
@@ -296,7 +435,6 @@ def create_inference_service(
         
     Raises:
         ImportError: If required dependencies not installed
-        NotImplementedError: If inference_mode="hybrid"
         ValueError: If inference_mode invalid
         
     Example:
@@ -359,6 +497,7 @@ def create_inference_service(
             )
 
             return GlinerInferenceService(
+                model_name=getattr(settings, "inference_gliner_model", None) or "urchade/gliner_medium-v2.1",
                 labels=getattr(settings, "inference_gliner_labels", None),
                 threshold=getattr(settings, "inference_gliner_threshold", 0.5),
                 window_words=getattr(settings, "inference_gliner_window_words", 64),
@@ -412,12 +551,9 @@ def create_inference_service(
             spacy_lexical_service=spacy_lex,
         )
     
-    # Hybrid mode: no implementado (sin versión comprometida)
+    # Hybrid mode (experimental): entidades locales unidas + relaciones diferidas verificadas
     elif inference_mode == "hybrid":
-        raise NotImplementedError(
-            "Hybrid inference mode (NER + LLM) is not implemented. "
-            "Use 'ner', 'gliner', 'pattern' or 'llm'."
-        )
+        return _create_hybrid_inference_service(settings, language=language)
     
     # Invalid mode
     else:

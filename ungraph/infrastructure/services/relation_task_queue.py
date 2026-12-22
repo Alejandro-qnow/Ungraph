@@ -88,6 +88,20 @@ class SubmittedRelation:
 
 
 @dataclass
+class RelationReview:
+    """Veredicto de un crítico (agente o persona) sobre una relación propuesta."""
+
+    task_id: str
+    head: str
+    type: str
+    tail: str
+    correct: bool
+    reviewer: str = ""
+    note: str = ""
+    reviewed_at: str = field(default_factory=_now)
+
+
+@dataclass
 class RelationSubmission:
     task_id: str
     relations: List[SubmittedRelation]
@@ -111,6 +125,10 @@ class RelationTaskQueue(Protocol):
     def submit(self, submission: RelationSubmission) -> None: ...
 
     def get_submission(self, task_id: str) -> Optional[RelationSubmission]: ...
+
+    def list_unapplied(self, limit: Optional[int] = None) -> List[RelationTask]: ...
+
+    def mark_applied(self, task_id: str) -> None: ...
 
 
 def new_task_id() -> str:
@@ -247,6 +265,46 @@ class JsonlRelationTaskQueue:
     def get_submission(self, task_id: str) -> Optional[RelationSubmission]:
         return self._submissions().get(task_id)
 
+    # -- revisiones -------------------------------------------------------------
+    def submit_review(self, review: RelationReview) -> None:
+        if review.task_id not in self._tasks():
+            raise KeyError(f"tarea desconocida: {review.task_id}")
+        self._append("reviews", asdict(review))
+
+    def list_reviews(self) -> List[RelationReview]:
+        """Veredictos vigentes: si una misma relación se revisa dos veces, vale el último."""
+        latest: Dict[Any, RelationReview] = {}
+        for d in self._read("reviews"):
+            r = RelationReview(**d)
+            latest[(r.task_id, r.head, r.type, r.tail)] = r
+        return list(latest.values())
+
+    # -- aplicación al grafo ----------------------------------------------------
+    def _submission_seq(self) -> Dict[str, int]:
+        """Posición (línea) de la respuesta vigente de cada tarea en ``submissions.jsonl``."""
+        return {d["task_id"]: i for i, d in enumerate(self._read("submissions"))}
+
+    def _applied(self) -> Dict[str, int]:
+        return {d["task_id"]: d.get("seq", -1) for d in self._read("applied")}
+
+    def list_unapplied(self, limit: Optional[int] = None) -> List[RelationTask]:
+        """Tareas resueltas cuya respuesta vigente todavía no se aplicó al grafo. Si una
+        tarea recibe una respuesta nueva después de aplicarse, vuelve a aparecer."""
+        tasks, seq, applied = self._tasks(), self._submission_seq(), self._applied()
+        out = [tasks[tid] for tid, i in seq.items() if tid in tasks and applied.get(tid) != i]
+        return out if limit is None else out[:limit]
+
+    def mark_applied(self, task_id: str) -> None:
+        seq = self._submission_seq()
+        if task_id not in seq:
+            raise KeyError(f"la tarea {task_id} no tiene respuesta")
+        self._append("applied", {"task_id": task_id, "seq": seq[task_id], "applied_at": _now()})
+
     def stats(self) -> Dict[str, int]:
         tasks, subs = self._tasks(), self._submissions()
-        return {"tasks": len(tasks), "done": len(set(tasks) & set(subs)), "pending": len(set(tasks) - set(subs))}
+        return {
+            "tasks": len(tasks),
+            "done": len(set(tasks) & set(subs)),
+            "pending": len(set(tasks) - set(subs)),
+            "unapplied": len(self.list_unapplied()),
+        }
