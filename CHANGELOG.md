@@ -48,6 +48,10 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   y fiable (`inference_hybrid_min_type_reliability`, `inference_hybrid_min_type_reviews`),
   y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
   por reglas se guardan con `extraction_method="hybrid:rule"`.
+- `ungraph.evaluation.crossre`: cargador de CrossRE / Multi-CrossRE (relaciones anotadas de
+  forma exhaustiva por oración, seis dominios, traducciones a 26 idiomas entre ellos español).
+- `ungraph.evaluation.brat`: cargador del formato standoff de BRAT (`.txt` + `.ann`), con
+  fragmentos discontinuos y equivalencias `same-as`; sirve para corpus como eHealth-KD.
 - `ungraph.evaluation.redfm`: cargador del formato RED^FM (Babelscape), con pasajes en
   varios idiomas, entre ellos español. Ungraph no distribuye los datos.
 
