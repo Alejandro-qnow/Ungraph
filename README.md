@@ -138,7 +138,7 @@ print(f"Strategy: {recommendation.strategy}")
 print(f"Chunk size: {recommendation.chunk_size}")
 ```
 
-**Supported formats:** Markdown, TXT, Word, PDF
+**Supported formats:** Markdown, TXT, Word, PDF, Jupyter notebooks (`.ipynb`, one cell = one page; text outputs included, images excluded)
 **Features:** Automatic encoding detection, intelligent chunking, text cleaning
 
 ### 2. Transform
@@ -310,6 +310,7 @@ src/
 
 - [Complete Documentation](docs/README.md)
 - [Quick Start Guide](docs/guides/quickstart.md)
+- [Scope and known limits (Spanish)](docs/concepts/sp-scope.md): what is stable, what is experimental, and where Ungraph is not the right tool
 - [GraphRAG Search Patterns](docs/api/search-patterns.md)
 - [Advanced Search Patterns](docs/api/advanced-search-patterns.md)
 - [Graph Patterns](docs/concepts/graph-patterns.md)

@@ -32,6 +32,32 @@ _crawl_*/
 
 wiki/*
 
+# Planificación y ciencia interna: solo locales (incidente 2026-11-30, limpieza 2026-12-22).
+# Siguen versionadas en ramas viejas; el hook .git/hooks/pre-push impide subirlas.
+docs/experiment/
+docs/research/
+docs/product/
+docs/validation/
+ungraph/notebooks/research/
+ungraph/notebooks/_notebook_crawl_demo/
+# Runners de investigación (apuntan a corpus privados): solo locales.
+scripts/benchmark_orientation_vs_raw.py
+scripts/build_staging.py
+scripts/chunk_strategy_wave.py
+scripts/discovery_wave.py
+scripts/download_arxiv_papers.py
+scripts/enrich_domain_temporal_metadata.py
+scripts/enrich_hypothetical_questions.py
+scripts/enrich_procedural_sections.py
+scripts/extract_corpus_pdfs.py
+scripts/graphrag_answer_wave.py
+scripts/infer_family_wave.py
+scripts/ingest_from_staging.py
+scripts/merge_databases_no_reprocess.py
+scripts/rescore_orientation_vs_raw.py
+scripts/run_h_bridge_v0.py
+scripts/*frontiers*.py
+
 lab/*
 lab
 .cursor/

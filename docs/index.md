@@ -13,7 +13,7 @@ Librería Python: texto no estructurado → grafo en Neo4j vía **Extract → Tr
 
 1. [Espina ETI](concepts/eti-spine.md)
 2. [Extracción](concepts/extraction.md) · [Transformación](concepts/transformation.md) · [Inferencia](concepts/inference.md) · [Slot Infer](concepts/inference-slot.md)
-3. Contexto: [introducción](concepts/sp-introduction.md) · [arquitectura](concepts/sp-architecture.md) · [patrones](concepts/sp-graph-patterns.md) · [léxicos](concepts/sp-lexical-graphs.md)
+3. Contexto: [introducción](concepts/sp-introduction.md) · [alcance y límites](concepts/sp-scope.md) · [arquitectura](concepts/sp-architecture.md) · [patrones](concepts/sp-graph-patterns.md) · [léxicos](concepts/sp-lexical-graphs.md)
 
 ## Ciencia (medir)
 
