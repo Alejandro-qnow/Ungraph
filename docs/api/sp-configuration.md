@@ -83,9 +83,38 @@ print(s.neo4j_uri, s.neo4j_user, s.neo4j_database, s.embedding_model, s.inferenc
 | `ner` | spaCy NER (default) |
 | `pattern` | inferencia léxica simbólica |
 | `llm` | extracción LLM vía OpenAI-compatible (`UNGRAPH_OPENAI_*` / `OPENAI_*`) |
-| `hybrid` | **no implementado** — `NotImplementedError` |
+| `gliner` | NER zero-shot con GLiNER (`ungraph[infer-gliner]`) |
+| `hybrid` | **experimental** — entidades de GLiNER + spaCy; relaciones tipadas por un proceso externo, verificadas contra el texto |
 
 Ollama (`UNGRAPH_OLLAMA_*`) está reservado; `inference_mode=llm` usa el cliente OpenAI-compatible hoy.
+
+### Modo `hybrid` (experimental)
+
+Escalera de costo: las entidades salen de extractores locales (GLiNER si está instalado,
+y spaCy); las relaciones tipadas las propone un proceso externo —un agente, una persona o
+un lote— y Ungraph las verifica antes de escribirlas. Una relación se descarta si su tipo
+no está en el esquema o si su evidencia no aparece literal en el chunk.
+
+| Campo | Uso |
+|-------|-----|
+| `inference_hybrid_queue_dir` | directorio de la cola JSONL; sin él, el modo solo extrae entidades |
+| `inference_hybrid_relation_types` | tipos permitidos; por defecto, los del perfil de ontología |
+| `inference_hybrid_schema_id` | id del esquema registrado en la cola (`default`) |
+| `inference_hybrid_use_gliner` | sumar GLiNER a spaCy (`True`) |
+| `inference_gliner_model` | checkpoint de GLiNER; para español, uno multilingüe como `urchade/gliner_multi-v2.1` |
+
+La ingesta deja una tarea por chunk con al menos dos entidades. Cuando llegan las
+respuestas, se aplican al grafo:
+
+```python
+from ungraph.application.dependencies import create_apply_deferred_relations_use_case
+
+result = create_apply_deferred_relations_use_case(settings).execute()
+print(result.tasks_applied, result.relations_saved, result.by_state)
+```
+
+Cada relación guarda su `evidence` y su `curation_state` (`Curated` o `Extracted`). Los
+tipos inversos, las reglas de cadena y las implicaciones se declaran en `RelationSchema`.
 
 ## Errores de configuración
 
@@ -104,7 +133,6 @@ Casos frecuentes:
 |---------|--------|
 | URI / password ausentes | `configure` o env |
 | `AuthError` Neo4j | revisar URI/usuario/password |
-| `NotImplementedError` con `hybrid` | usar `ner`, `pattern` o `llm` |
 | Fallo LLM | clave/modelo/base_url; modo `ner` como fallback operativo |
 
 ```python

@@ -193,6 +193,7 @@ def test_deferred_roundtrip_through_jsonl_queue(tmp_path):
         "tasks": 1,
         "done": 1,
         "pending": 0,
+        "unapplied": 1,
     }
 
     sub = queue.get_submission(extractor.enqueued["c1"])
@@ -395,3 +396,136 @@ def test_implications_feed_chains():
     }
     assert ("Vancouver", "located in", "Canada") in triples  # implicación
     assert ("2010 Games", "located in", "Canada") in triples  # implicación + cadena
+
+
+# -- modo hybrid en la fábrica y aplicación diferida -----------------------------
+
+
+class _FixedEntities:
+    def __init__(self, names):
+        self.names = names
+
+    def extract_entities(self, chunk):
+        return [
+            Entity(id=f"x{i}", name=n, type="Thing", mentions=[chunk.id])
+            for i, n in enumerate(self.names)
+        ]
+
+
+def test_factory_builds_hybrid_with_deferred_queue(tmp_path, monkeypatch):
+    from ungraph.application import dependencies
+    from ungraph.core.configuration import Settings
+
+    monkeypatch.setattr(
+        dependencies,
+        "_hybrid_entity_extractors",
+        lambda s, lang: [_FixedEntities(["Ada", "London"])],
+    )
+    settings = Settings(
+        inference_mode="hybrid",
+        inference_hybrid_queue_dir=str(tmp_path / "q"),
+        inference_hybrid_relation_types=["born in"],
+    )
+    svc = dependencies.create_inference_service(settings)
+    assert isinstance(svc, HybridInferenceService)
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    ents = svc.extract_entities(chunk)
+    assert svc.extract_relations(chunk, ents) == []
+    queue = JsonlRelationTaskQueue(tmp_path / "q")
+    assert queue.stats()["pending"] == 1
+    assert queue.get_schema("default").relation_types == ("born in",)
+
+
+def test_factory_hybrid_without_queue_extracts_entities_only(monkeypatch):
+    from ungraph.application import dependencies
+    from ungraph.core.configuration import Settings
+
+    monkeypatch.setattr(
+        dependencies,
+        "_hybrid_entity_extractors",
+        lambda s, lang: [_FixedEntities(["Ada", "London"])],
+    )
+    svc = dependencies.create_inference_service(
+        Settings(inference_mode="hybrid", inference_hybrid_relation_types=["born in"])
+    )
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    assert svc.extract_relations(chunk, svc.extract_entities(chunk)) == []
+    assert svc.stats["escalated"] == 0
+
+
+def test_factory_hybrid_without_extractors_returns_none(monkeypatch):
+    from ungraph.application import dependencies
+    from ungraph.core.configuration import Settings
+
+    monkeypatch.setattr(dependencies, "_hybrid_entity_extractors", lambda s, lang: [])
+    assert (
+        dependencies.create_inference_service(Settings(inference_mode="hybrid")) is None
+    )
+
+
+def test_apply_deferred_relations_verifies_saves_and_marks(tmp_path):
+    from ungraph.application.dependencies import (
+        create_apply_deferred_relations_use_case,
+    )
+    from ungraph.core.configuration import Settings
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    schema = RelationSchema(
+        "default", ("born in", "birthplace of"), inverses={"born in": "birthplace of"}
+    )
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada", "London"])], DeferredRelationExtractor(queue), schema
+    )
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    svc.extract_relations(chunk, svc.extract_entities(chunk))
+    [task] = queue.list_pending()
+    queue.submit(
+        RelationSubmission(
+            task.task_id,
+            parse_submitted_relations(
+                [
+                    {
+                        "head": "Ada",
+                        "type": "born in",
+                        "tail": "London",
+                        "evidence": "Ada was born in London",
+                    },
+                    {
+                        "head": "Ada",
+                        "type": "born in",
+                        "tail": "London",
+                        "evidence": "invented",
+                    },
+                ]
+            ),
+        )
+    )
+
+    class Repo:
+        saved = []
+
+        def save_relations(self, rels):
+            self.saved.extend(rels)
+
+    repo = Repo()
+    uc = create_apply_deferred_relations_use_case(
+        Settings(inference_hybrid_queue_dir=str(tmp_path)), chunk_repository=repo
+    )
+    assert uc.execute(dry_run=True).relations_saved == 2 and repo.saved == []
+    res = uc.execute()
+    assert res.tasks_applied == 1 and res.failed == []
+    assert sorted(
+        (r.source_entity_name, r.relation_type, r.target_entity_name)
+        for r in repo.saved
+    ) == [
+        ("Ada", "born in", "London"),
+        ("London", "birthplace of", "Ada"),
+    ]
+    assert all(
+        r.evidence == "Ada was born in London" and r.provenance_ref == "c1"
+        for r in repo.saved
+    )
+    assert uc.execute().tasks_applied == 0  # ya aplicada
+    queue.submit(RelationSubmission(task.task_id, []))
+    assert queue.stats()["unapplied"] == 1  # una respuesta nueva vuelve a aplicarse

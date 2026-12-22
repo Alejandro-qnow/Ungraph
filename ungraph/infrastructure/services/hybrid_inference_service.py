@@ -289,6 +289,22 @@ class HybridInferenceService(InferenceService):
             )
         return relations
 
+    def relations_from_task(self, task: RelationTask, submitted: Sequence[SubmittedRelation]) -> List[Relation]:
+        """Como ``relations_from_submission``, pero reconstruye chunk y entidades desde la
+        tarea encolada: sirve para procesar respuestas que llegan después de la ingesta."""
+        chunk = Chunk(id=task.chunk_id, page_content=task.text, metadata={})
+        entities = [
+            Entity(
+                id=f"entity_{uuid.uuid4().hex[:8]}",
+                name=c.name,
+                type=c.type or "Entity",
+                mentions=[task.chunk_id],
+                quality_score=c.score,
+            )
+            for c in task.entities
+        ]
+        return self.relations_from_submission(chunk, entities, submitted)
+
     def _with_chains(self, verified: List[VerifiedRelation]) -> List[VerifiedRelation]:
         """Aplica implicaciones y reglas de cadena del esquema hasta un punto fijo (o
         ``max_chain_iterations``). Un hecho derivado lleva la evidencia de sus premisas y

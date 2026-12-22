@@ -184,14 +184,49 @@ class Settings(BaseSettings):
             "Inference mode: 'ner' (spaCy NER, tipos fijos), 'pattern' (symbolic lexical), "
             "'gliner' (NER zero-shot, tipos de entidad arbitrarios vía labels; requiere "
             "ungraph[infer-gliner]), 'llm' (OpenAI), 'none' (sin fase Inference: solo "
-            "chunks y embeddings), or 'hybrid' (planned)"
+            "chunks y embeddings), or 'hybrid' (experimental: entidades de GLiNER + spaCy, "
+            "relaciones tipadas por un extractor externo verificadas contra el texto)"
         )
+    )
+    inference_hybrid_queue_dir: Optional[str] = Field(
+        default=None,
+        description=(
+            "Modo 'hybrid': directorio de la cola de tareas de relaciones (JSONL). Si se "
+            "define, cada chunk con al menos dos entidades deja una tarea para que la "
+            "resuelva un proceso externo; las respuestas se aplican después con "
+            "ApplyDeferredRelationsUseCase. Si es None, el modo solo extrae entidades."
+        ),
+    )
+    inference_hybrid_relation_types: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Modo 'hybrid': tipos de relación permitidos. Si es None, se usan las relaciones "
+            "del perfil de ontología activo."
+        ),
+    )
+    inference_hybrid_schema_id: str = Field(
+        default="default",
+        description="Modo 'hybrid': identificador del esquema de relaciones registrado en la cola.",
+    )
+    inference_hybrid_use_gliner: bool = Field(
+        default=True,
+        description=(
+            "Modo 'hybrid': sumar GLiNER a spaCy para las entidades (requiere "
+            "ungraph[infer-gliner]); si no está instalado, sigue solo con spaCy."
+        ),
     )
     inference_gliner_labels: Optional[List[str]] = Field(
         default=None,
         description=(
             "Tipos de entidad a buscar cuando inference_mode='gliner' (zero-shot). "
             "Si None, usa DEFAULT_LABELS de GlinerInferenceService (genéricos)."
+        ),
+    )
+    inference_gliner_model: str = Field(
+        default="urchade/gliner_medium-v2.1",
+        description=(
+            "Checkpoint de GLiNER (HuggingFace Hub). Para textos que no están en inglés, "
+            "un checkpoint multilingüe como 'urchade/gliner_multi-v2.1'."
         ),
     )
     inference_gliner_threshold: float = Field(

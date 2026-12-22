@@ -24,7 +24,7 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   un router determinista decide qué chunks necesitan relaciones tipadas, un
   `RelationExtractor` intercambiable las propone (síncrono o diferido a un agente externo)
   y `verify_relations` las marca `Curated`, `Extracted` o `Invalid` según su evidencia
-  literal, el esquema y los extremos. Aún no se arma desde `create_inference_service`.
+  literal, el esquema y los extremos.
 - `JsonlRelationTaskQueue`: cola de tareas de relaciones en archivos JSONL, para que un
   agente fuera del proceso las resuelva sin bloquear la ingesta.
 - `Relation.evidence`: frase del chunk que sustenta la relación.
@@ -32,6 +32,18 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   inversos o simétricos, reglas de cadena `(r1, r2, r3)` e implicaciones
   (`rdfs:subPropertyOf`). El modo `hybrid` las aplica de forma determinista sobre las
   relaciones aceptadas; cada hecho derivado lleva la evidencia de sus premisas.
+- `inference_mode="hybrid"` se arma desde `create_inference_service` (antes lanzaba
+  `NotImplementedError`): GLiNER + spaCy para entidades y, con
+  `inference_hybrid_queue_dir`, una tarea de relaciones por chunk. Campos nuevos:
+  `inference_hybrid_queue_dir`, `inference_hybrid_relation_types`,
+  `inference_hybrid_schema_id`, `inference_hybrid_use_gliner` e `inference_gliner_model`.
+- `ApplyDeferredRelationsUseCase` y `create_apply_deferred_relations_use_case`: aplican al
+  grafo las respuestas que llegan después de la ingesta, con la misma verificación que la
+  ruta síncrona. La cola registra qué respuesta se aplicó; una respuesta nueva se vuelve
+  a aplicar.
+- Neo4j guarda `evidence` en las relaciones inferidas.
+- `ungraph.evaluation.redfm`: cargador del formato RED^FM (Babelscape), con pasajes en
+  varios idiomas, entre ellos español. Ungraph no distribuye los datos.
 
 ### Changed
 - `gliner`: el texto se pasa al modelo en ventanas de oraciones completas de hasta 64
