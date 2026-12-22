@@ -49,6 +49,9 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   (`inference_hybrid_min_curated_score`, `inference_hybrid_min_type_reviews`),
   y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
   por reglas se guardan con `extraction_method="hybrid:rule"`.
+- `NounPhraseCandidateService` (experimental) e `inference_hybrid_noun_phrases`: frases
+  nominales de spaCy, y su extensión con `de` / `of`, como entidades candidatas del modo
+  `hybrid`, para que conceptos comunes y nombres compuestos puedan entrar en relaciones.
 - Al comparar menciones (`normalize_mention`) también se ignoran los artículos iniciales
   en español (`el`, `la`, `los`, `las`, `lo`, `un`, `una`, `unos`, `unas`).
 - `ungraph.evaluation.crossre`: cargador de CrossRE / Multi-CrossRE (relaciones anotadas de
@@ -67,6 +70,15 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   las menciones del chunk); antes se descartaba.
 
 ### Fixed
+- `hybrid`: con revisiones en la cola, una relación podía quedar `Curated` sin que sus
+  extremos aparecieran en la evidencia; la fiabilidad por tipo ahora solo restringe, y
+  `Curated` sigue exigiendo la verificación textual.
+- `hybrid`: las revisiones hechas por el mismo agente que extrajo la tarea ya no cuentan
+  para la fiabilidad por tipo.
+- `hybrid`: las frases nominales ya no se guardan como entidades salvo que sean extremo
+  de una relación, y la aplicación diferida guarda primero los extremos
+  (`mention_facts_for`) para que `save_relations` no descarte relaciones cuyas entidades
+  no estaban en el grafo.
 - El extra `infer-gliner` declara `protobuf`: sin él, cargar el modelo por defecto
   fallaba en un entorno limpio y la fábrica devolvía `None` sin inferencia.
 

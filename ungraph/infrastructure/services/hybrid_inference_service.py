@@ -24,8 +24,9 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
    los extremos aparezcan en la evidencia no distingue bien una relación correcta de una
    incorrecta, y ni la confianza que declara el extractor ni la fiabilidad del tipo
    alcanzan por separado en todos los corpus. Con veredictos de un crítico (un agente o
-   una persona), cada tipo de relación acumula aciertos; ``Curated`` pasa a exigir un
-   tipo revisado y que ``confianza × fiabilidad del tipo`` llegue a ``min_curated_score``, y
+   una persona distinta de quien extrajo), cada tipo de relación acumula aciertos;
+   ``Curated`` pasa a exigir, además de la verificación textual, un tipo revisado y que
+   ``confianza × fiabilidad del tipo`` llegue a ``min_curated_score``, y
    ``review_order`` pone primero lo que más informa revisar. La fiabilidad depende del
    dominio y de cómo se anota: se aprende con revisiones del propio corpus.
 
@@ -34,6 +35,7 @@ Las relaciones derivadas por reglas se guardan con ``extraction_method="hybrid:r
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -123,6 +125,28 @@ def complete_inverses(relations: Sequence[SubmittedRelation], schema: RelationSc
 
 
 DERIVED_REASONS = ("implicación", "cadena", "inversa")
+
+#: extractores que proponen candidatas de apoyo, no entidades con nombre
+SUPPORT_EXTRACTION_METHODS = ("noun_phrase",)
+
+
+def is_support_candidate(entity: Entity) -> bool:
+    method = (entity.extraction_method or "").split(":")[-1]
+    return method in SUPPORT_EXTRACTION_METHODS
+
+
+def mention_fact(chunk_id: str, name: str, entity_type: Optional[str], score: Optional[float]) -> Fact:
+    """Hecho ``(chunk, MENTIONS, entidad)`` con id determinista por chunk y mención."""
+    digest = hashlib.sha1(f"{chunk_id}|{normalize_mention(name)}".encode("utf-8")).hexdigest()[:12]
+    return Fact(
+        id=f"fact_{digest}",
+        subject=chunk_id,
+        predicate="MENTIONS",
+        object=name,
+        confidence=score if score is not None else 0.75,
+        provenance_ref=chunk_id,
+        object_entity_type=entity_type,
+    )
 
 
 @dataclass
@@ -252,6 +276,9 @@ class HybridInferenceService(InferenceService):
         self.min_curated_score = min_curated_score
         self.min_type_reviews = min_type_reviews
         self.stats: Dict[str, int] = {"chunks": 0, "escalated": 0, "deferred": 0}
+        # extremos de relaciones aceptadas por chunk: una candidata que solo sirve de
+        # apoyo (p. ej. una frase nominal) se persiste solo si participa en una relación
+        self._endpoints: Dict[str, set] = {}
 
     # -- escalones 0-1: entidades ---------------------------------------------
     def extract_entities(self, chunk: Chunk) -> List[Entity]:
@@ -309,7 +336,11 @@ class HybridInferenceService(InferenceService):
         if submitted is None:
             self.stats["deferred"] += 1
             return []
-        return self.relations_from_submission(chunk, entities, submitted)
+        relations = self.relations_from_submission(chunk, entities, submitted)
+        self._endpoints.setdefault(chunk.id, set()).update(
+            normalize_mention(n) for r in relations for n in (r.source_entity_name, r.target_entity_name)
+        )
+        return relations
 
     def relations_from_submission(
         self, chunk: Chunk, entities: Sequence[Entity], submitted: Sequence[SubmittedRelation]
@@ -334,7 +365,9 @@ class HybridInferenceService(InferenceService):
                 confidence = r.confidence if r.confidence is not None else self.default_confidence
                 reviewed = self.type_reliability.reviews(r.type) >= self.min_type_reviews
                 score = confidence * self.type_reliability.score(r.type)
-                state = CURATED if reviewed and score >= self.min_curated_score else EXTRACTED
+                # la fiabilidad solo restringe: Curated sigue exigiendo la verificación textual
+                passes = reviewed and score >= self.min_curated_score
+                state = CURATED if state == CURATED and passes else EXTRACTED
             derived = any(reason in DERIVED_REASONS for reason in v.reasons)
             src = by_name.get(normalize_mention(r.head))
             tgt = by_name.get(normalize_mention(r.tail))
@@ -468,15 +501,21 @@ class HybridInferenceService(InferenceService):
         if not chunk or not chunk.page_content:
             raise ValueError("Chunk cannot be empty")
         ents = entities if entities is not None else self.extract_entities(chunk)
+        used = self._endpoints.pop(chunk.id, set())
         return [
-            Fact(
-                id=f"fact_{uuid.uuid4().hex[:8]}",
-                subject=chunk.id,
-                predicate="MENTIONS",
-                object=e.name,
-                confidence=e.quality_score if e.quality_score is not None else 0.75,
-                provenance_ref=chunk.id,
-                object_entity_type=e.type,
-            )
+            mention_fact(chunk.id, e.name, e.type, e.quality_score)
             for e in ents
+            if not is_support_candidate(e) or normalize_mention(e.name) in used
         ]
+
+    def mention_facts_for(self, task: RelationTask, relations: Sequence[Relation]) -> List[Fact]:
+        """Hechos ``MENTIONS`` de los extremos de relaciones que llegan tarde, para que
+        existan en el grafo aunque la ingesta no los haya persistido (p. ej. frases
+        nominales). Los ids son deterministas: repetir la operación no duplica nada."""
+        types = {normalize_mention(c.name): (c.type, c.score) for c in task.entities}
+        names = {n: None for r in relations for n in (r.source_entity_name, r.target_entity_name) if n}
+        out = []
+        for name in names:
+            etype, score = types.get(normalize_mention(name), (None, None))
+            out.append(mention_fact(task.chunk_id, name, etype or "Entity", score))
+        return out
