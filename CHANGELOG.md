@@ -49,6 +49,9 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   (`inference_hybrid_min_curated_score`, `inference_hybrid_min_type_reviews`),
   y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
   por reglas se guardan con `extraction_method="hybrid:rule"`.
+- `NounPhraseCandidateService` (experimental) e `inference_hybrid_noun_phrases`: frases
+  nominales de spaCy, y su extensión con `de` / `of`, como entidades candidatas del modo
+  `hybrid`, para que conceptos comunes y nombres compuestos puedan entrar en relaciones.
 - Al comparar menciones (`normalize_mention`) también se ignoran los artículos iniciales
   en español (`el`, `la`, `los`, `las`, `lo`, `un`, `una`, `unos`, `unas`).
 - `ungraph.evaluation.crossre`: cargador de CrossRE / Multi-CrossRE (relaciones anotadas de

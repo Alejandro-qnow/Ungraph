@@ -223,6 +223,14 @@ class Settings(BaseSettings):
         ge=1,
         description="Modo 'hybrid': revisiones mínimas de un tipo antes de considerarlo fiable.",
     )
+    inference_hybrid_noun_phrases: bool = Field(
+        default=False,
+        description=(
+            "Modo 'hybrid': sumar frases nominales (y su extensión con 'de' / 'of') como "
+            "entidades candidatas, para no perder conceptos comunes ni nombres compuestos. "
+            "Sube la cobertura a cambio de más candidatas por chunk."
+        ),
+    )
     inference_hybrid_use_gliner: bool = Field(
         default=True,
         description=(

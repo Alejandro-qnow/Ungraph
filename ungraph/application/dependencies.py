@@ -282,6 +282,16 @@ def _hybrid_entity_extractors(settings: Settings, language: str) -> List[Inferen
     spacy_svc = create_inference_service(settings.model_copy(update={"inference_mode": "ner"}), language=language)
     if spacy_svc is not None:
         extractors.append(spacy_svc)
+    if getattr(settings, "inference_hybrid_noun_phrases", False):
+        import logging
+
+        from ungraph.infrastructure.services.noun_phrase_candidate_service import NounPhraseCandidateService
+
+        model_name = "en_core_web_sm" if language == "en" else "es_core_news_sm"
+        try:
+            extractors.append(NounPhraseCandidateService(model_name=model_name))
+        except (ImportError, OSError) as e:
+            logging.getLogger(__name__).warning("Frases nominales no disponibles (%s): %s", model_name, e)
     return extractors
 
 
