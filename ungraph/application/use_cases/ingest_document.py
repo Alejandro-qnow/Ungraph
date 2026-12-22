@@ -9,7 +9,6 @@ Orquesta el flujo completo de ingestión de documentos siguiendo el patrón ETI:
 5. Crear relaciones entre chunks
 """
 
-import hashlib
 import json
 import logging
 import uuid
@@ -31,8 +30,15 @@ from ungraph.domain.services.inference_service import InferenceService
 from ungraph.domain.repositories.chunk_repository import ChunkRepository
 from ungraph.domain.services.context_optimization_service import ContextOptimizationService
 from ungraph.domain.value_objects.deduplication import normalize_doi
+from ungraph.domain.value_objects.document_identity import (
+    META_GRAPH_PROPERTIES,
+    META_LOGICAL_NAME,
+    META_SABER_ID,
+    DocumentIdentity,
+)
 from ungraph.domain.value_objects.graph_pattern import GraphPattern
 from ungraph.domain.value_objects.document_type import DocumentType
+from ungraph.domain.value_objects.notebook import source_identity_sha256
 from ungraph.utils.chunk_metadata import enrich_chunks_logical_page_numbers
 from ungraph.utils.chunk_retrieval_context import apply_retrieval_optimization_to_chunks
 
@@ -83,6 +89,21 @@ class IngestDocumentUseCase:
         self.context_optimization_service = context_optimization_service
         self.catalog_repository = catalog_repository
 
+    def _chunk_notebook_cells(
+        self, documents: List[Any], chunk_size: int, chunk_overlap: int
+    ) -> List[Chunk]:
+        """Trocea cada celda (Document) y numera páginas/chunks de forma global."""
+        chunks: List[Chunk] = []
+        for cell_doc in documents:
+            for ch in self.chunking_service.chunk(
+                cell_doc, chunk_size=chunk_size, chunk_overlap=chunk_overlap
+            ):
+                ch.metadata["page_number"] = int(cell_doc.metadata["cell_index"]) + 1
+                chunks.append(ch)
+        for i, ch in enumerate(chunks, start=1):
+            ch.chunk_id_consecutive = i
+        return chunks
+
     def execute(
         self,
         file_path: Path,
@@ -101,6 +122,7 @@ class IngestDocumentUseCase:
         persist_catalog_snapshot: Optional[bool] = None,
         report_output_dir: Optional[Path] = None,
         report_sample_limit: int = 400,
+        document_identity: Optional[DocumentIdentity] = None,
         **loader_kwargs: Any,
     ) -> List[Chunk]:
         """
@@ -124,6 +146,11 @@ class IngestDocumentUseCase:
                 completo sigue en ``Chunk.page_content``).
             report_output_dir: Si se indica, al finalizar se escribe el bundle HTML del reporte ETI.
             report_sample_limit: Límite de nodos ancla para la muestra NVL del reporte.
+            document_identity: Identidad lógica opcional (``logical_name``, ``saber_id``,
+                ``properties``). Con ``logical_name`` el documento queda en el grafo con ese
+                nombre (no el del archivo) y la ruta absoluta no se guarda en
+                ``source_parent_uids``; con ``saber_id`` File/Page se identifican por
+                ``(filename, saberId)``. Solo con el patrón FILE_PAGE_CHUNK.
         
         Returns:
             Lista de Chunks creados
@@ -160,10 +187,21 @@ class IngestDocumentUseCase:
         # Por ahora procesamos solo el primer documento
         # (en el futuro podríamos procesar múltiples documentos)
         document = documents[0]
+        identity = (
+            document_identity
+            if document_identity is not None and not document_identity.is_empty
+            else None
+        )
+        if identity is not None and identity.logical_name:
+            document.filename = identity.logical_name
         
         # 2. Dividir en chunks (HTML: markdown_header + secciones lógicas como Page)
         logger.info("Step 2: Chunking document")
-        if document.file_type == DocumentType.HTML.value and hasattr(
+        if document.file_type == DocumentType.NOTEBOOK.value:
+            # Una celda = una Page: se trocea cada celda por separado (no se parten
+            # celdas pequeñas ni se mezcla código con narrativa) y page_number = cell_index + 1.
+            chunks = self._chunk_notebook_cells(documents, chunk_size, chunk_overlap)
+        elif document.file_type == DocumentType.HTML.value and hasattr(
             self.chunking_service, "smart_chunk"
         ):
             chunks, _ = self.chunking_service.smart_chunk(
@@ -212,7 +250,11 @@ class IngestDocumentUseCase:
             source_uid = str(uuid.uuid4())
         document.metadata["source_document_uid"] = source_uid
         resolved = Path(file_path).resolve()
-        parent_ids = {str(resolved)}
+        if identity is not None and identity.logical_name:
+            # La ruta física es un detalle del llamador (p. ej. una copia temporal).
+            parent_ids = {identity.logical_name}
+        else:
+            parent_ids = {str(resolved)}
         for key in ("source_id", "canonical_url"):
             val = document.metadata.get(key)
             if val:
@@ -228,6 +270,14 @@ class IngestDocumentUseCase:
             if doi_n:
                 ch.metadata["doi_norm"] = doi_n
                 ch.doi_norm = doi_n
+            if identity is not None:
+                ch.metadata["filename"] = document.filename
+                if identity.logical_name:
+                    ch.metadata[META_LOGICAL_NAME] = identity.logical_name
+                if identity.saber_id is not None:
+                    ch.metadata[META_SABER_ID] = identity.saber_id
+                if identity.properties:
+                    ch.metadata[META_GRAPH_PROPERTIES] = dict(identity.properties)
 
         if retrieval_optimization:
             if self.context_optimization_service:
@@ -337,8 +387,7 @@ class IngestDocumentUseCase:
 
         if persist_cat and self.catalog_repository:
             try:
-                file_bytes = Path(file_path).read_bytes()
-                sha_hex = hashlib.sha256(file_bytes).hexdigest()
+                sha_hex = source_identity_sha256(Path(file_path))
                 stat = Path(file_path).stat()
                 snap = (
                     json.dumps(
@@ -372,6 +421,9 @@ class IngestDocumentUseCase:
                         source_size_bytes=stat.st_size,
                         embedded_file_metadata_snapshot=snap,
                         ingested_at=None,
+                        saber_id=identity.saber_id if identity else None,
+                        logical_name=identity.logical_name if identity else None,
+                        properties=dict(identity.properties) if identity else None,
                     )
                 )
             except Exception as ex_cat:

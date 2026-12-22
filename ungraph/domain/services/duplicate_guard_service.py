@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import math
@@ -12,6 +11,7 @@ from typing import Any, Dict, Optional
 from ungraph.domain.repositories.catalog_repository import CatalogRepository
 from ungraph.domain.services.embedding_service import EmbeddingService
 from ungraph.domain.value_objects.deduplication import DuplicateCheckResult, normalize_doi
+from ungraph.domain.value_objects.notebook import source_identity_sha256
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +39,14 @@ class DuplicateGuardService:
         semantic_similarity_threshold: float = 0.995,
         abstract_min_chars: int = 80,
         embedding_service: EmbeddingService | None = None,
+        notebook_identity: str = "source",
     ):
         self._catalog = catalog_repository
         self._semantic_thr = semantic_similarity_threshold
         self._abstract_min = abstract_min_chars
         self._embedding = embedding_service
+        # "source": un .ipynb re-ejecutado (mismo código) no cuenta como cambiado; "bytes": hash del archivo.
+        self._notebook_identity = notebook_identity
 
     def evaluate(
         self,
@@ -54,15 +57,32 @@ class DuplicateGuardService:
         abstract_text: Optional[str] = None,
         embedded_metadata: Optional[Dict[str, Any]] = None,
         compare_size_bytes_to_catalog: Optional[int] = None,
+        saber_id: Optional[str] = None,
+        logical_name: Optional[str] = None,
     ) -> DuplicateCheckResult:
         """
         Decide whether ingestion should skip as a duplicate.
 
         ``embedded_metadata``: dict extracted from PDF binary (Info/XMP); normalized to JSON snapshot.
         ``compare_size_bytes_to_catalog``: reserved for cohort comparisons.
+        ``saber_id``: si se da, todas las comprobaciones miran solo dentro de ese saber
+        (no contra el catálogo global). Con ``logical_name`` además:
+
+        - misma versión ya catalogada (mismo sha256) → skip ``saber_document_unchanged``;
+        - otra versión del mismo documento → proceed con ``replaces_previous_version=True``
+          (el llamador poda la versión anterior tras ingerir la nueva).
         """
-        data = file_path.read_bytes()
-        sha_hex = hashlib.sha256(data).hexdigest()
+        sha_hex = source_identity_sha256(file_path, self._notebook_identity)
+
+        if saber_id is not None:
+            return self._evaluate_scoped(
+                sha_hex,
+                saber_id=saber_id,
+                logical_name=logical_name,
+                doi=doi,
+                external_id=external_id,
+                abstract_text=abstract_text,
+            )
 
         if self._catalog.exists_with_sha256(sha_hex):
             return DuplicateCheckResult(True, "catalog_sha256_match", sha_hex)
@@ -96,5 +116,50 @@ class DuplicateGuardService:
                 "Size narrowing placeholder: caller bytes=%s",
                 compare_size_bytes_to_catalog,
             )
+
+        return DuplicateCheckResult(False, "proceed", sha_hex)
+
+    def _evaluate_scoped(
+        self,
+        sha_hex: str,
+        *,
+        saber_id: str,
+        logical_name: Optional[str],
+        doi: Optional[str],
+        external_id: Optional[str],
+        abstract_text: Optional[str],
+    ) -> DuplicateCheckResult:
+        """Guard limitado a un saber (ver ``evaluate``)."""
+        if logical_name:
+            prior_sha = self._catalog.find_document_sha256(logical_name, saber_id=saber_id)
+            if prior_sha == sha_hex:
+                return DuplicateCheckResult(True, "saber_document_unchanged", sha_hex)
+            if prior_sha:
+                # Nueva versión del mismo documento: se ingiere siempre (las otras
+                # señales compararían contra su propia versión anterior).
+                return DuplicateCheckResult(
+                    False, "saber_document_changed", sha_hex, replaces_previous_version=True
+                )
+
+        if self._catalog.exists_with_sha256(sha_hex, saber_id=saber_id):
+            return DuplicateCheckResult(True, "saber_sha256_match", sha_hex)
+
+        n_doi = normalize_doi(doi)
+        if n_doi and self._catalog.exists_with_doi_norm(n_doi, saber_id=saber_id):
+            return DuplicateCheckResult(True, "saber_doi_match", sha_hex)
+
+        if external_id and self._catalog.exists_with_external_id(
+            str(external_id), saber_id=saber_id
+        ):
+            return DuplicateCheckResult(True, "saber_external_id_match", sha_hex)
+
+        if abstract_text and len(abstract_text.strip()) >= self._abstract_min and self._embedding:
+            emb = self._embedding.generate_embedding(abstract_text).vector
+            best = -1.0
+            rows = self._catalog.list_abstract_embedding_rows(limit=512, saber_id=saber_id)
+            for _uid, ref_vec in rows:
+                best = max(best, _cosine_sim(emb, ref_vec))
+            if best >= self._semantic_thr:
+                return DuplicateCheckResult(True, "saber_abstract_semantic_match", sha_hex)
 
         return DuplicateCheckResult(False, "proceed", sha_hex)

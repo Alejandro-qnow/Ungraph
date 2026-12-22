@@ -168,6 +168,14 @@ class Settings(BaseSettings):
         default="sentence-transformers/all-MiniLM-L6-v2",
         description="Default embedding model"
     )
+    embedding_offline: Literal["never", "auto", "always"] = Field(
+        default="never",
+        description=(
+            "Network policy when loading the embedding model: 'never' (default, the hub may "
+            "fetch metadata), 'auto' (local cache only, download if missing), 'always' "
+            "(local cache only, error if missing). UNGRAPH_EMBEDDING_OFFLINE."
+        ),
+    )
 
     # Inference Configuration
     inference_mode: str = Field(
@@ -175,7 +183,8 @@ class Settings(BaseSettings):
         description=(
             "Inference mode: 'ner' (spaCy NER, tipos fijos), 'pattern' (symbolic lexical), "
             "'gliner' (NER zero-shot, tipos de entidad arbitrarios vía labels; requiere "
-            "ungraph[infer-gliner]), 'llm' (OpenAI), or 'hybrid' (planned)"
+            "ungraph[infer-gliner]), 'llm' (OpenAI), 'none' (sin fase Inference: solo "
+            "chunks y embeddings), or 'hybrid' (planned)"
         )
     )
     inference_gliner_labels: Optional[List[str]] = Field(

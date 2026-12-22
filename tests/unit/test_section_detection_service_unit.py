@@ -1,7 +1,6 @@
 """Unit: detección de secciones IEEE sobre markdown post-Docling
 (``section_detection_service.py``). El fixture ``REPEATED_HEADER_SNIPPET``
-está tomado literalmente de
-``benchmarks/domains/corpus_c/corpus/2609.15728_...software_stack_for_entanglement_bas.md``
+reproduce la salida de Docling sobre un paper con secciones numeradas
 (Docling repite la cabecera de sección en cada página)."""
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from ungraph.infrastructure.services.section_detection_service import (
 
 pytestmark = pytest.mark.unit
 
-# Recorte real de 2609.15728 (corpus_c): "I. INTRODUCTION" se repite
+# Recorte de un paper real: "I. INTRODUCTION" se repite
 # 3 veces consecutivas (cabecera de página) antes de pasar a la siguiente
 # sección real.
 REPEATED_HEADER_SNIPPET = """quantum scheduling, hardware-software co-design

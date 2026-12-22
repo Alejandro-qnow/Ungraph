@@ -3,7 +3,7 @@ sobre markdown ya extraído con Docling -- respaldo real del patrón
 ``PROCEDURAL_MEMORY_GRAPH`` (``ungraph/domain/value_objects/predefined_patterns.py``).
 
 Cobertura PARCIAL por diseño: solo detecta papers que numeran secciones con
-números romanos (confirmado ~60-70% en spot-check de ``corpus_c``).
+números romanos; muchos papers no lo hacen.
 Docling repite la cabecera de cada página como texto plano antes del
 contenido real, así que la misma sección aparece varias veces consecutivas
 -- se colapsan antes de asignar orden.

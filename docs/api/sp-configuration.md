@@ -18,7 +18,8 @@ Audiencia: developer. Slot Infer (contexto): [`../concepts/inference-slot.md`](.
 | `UNGRAPH_NEO4J_DATABASE` | Base | `neo4j` (alias `NEO4J_DB` / `NEO4J_DATABASE`) |
 | `UNGRAPH_EMBEDDING_MODEL` | Modelo embedding | `sentence-transformers/all-MiniLM-L6-v2` |
 | `UNGRAPH_STORAGE_PROVIDER` | Store | `neo4j` |
-| `UNGRAPH_INFERENCE_MODE` | Slot Infer | `ner` |
+| `UNGRAPH_INFERENCE_MODE` | Slot Infer (`ner` \| `pattern` \| `gliner` \| `llm` \| `none`) | `ner` |
+| `UNGRAPH_EMBEDDING_OFFLINE` | Red al cargar el modelo de embeddings: `never` \| `auto` (solo caché, descarga si falta) \| `always` (solo caché) | `never` |
 | `UNGRAPH_OPENAI_API_KEY` | LLM Infer | opcional; alias `OPENAI_API_KEY` |
 | `UNGRAPH_OPENAI_MODEL` | Modelo chat | `gpt-4o-mini` |
 | `UNGRAPH_OPENAI_BASE_URL` | Endpoint compatible | opcional |

@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 
 
 def _repo_with_fake_driver():
-    repo = Neo4jChunkRepository(database="corpusc")
+    repo = Neo4jChunkRepository(database="testdb")
     fake_driver = MagicMock()
     fake_session = MagicMock()
     fake_driver.session.return_value.__enter__.return_value = fake_session

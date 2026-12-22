@@ -17,8 +17,10 @@ from ungraph.domain.repositories.catalog_repository import (
     BibliographicArticleRecord,
     CatalogRepository,
 )
+from ungraph.domain.repositories.saber_repository import SaberRepository
 from ungraph.domain.services.duplicate_guard_service import DuplicateGuardService
 from ungraph.domain.value_objects.deduplication import normalize_doi
+from ungraph.domain.value_objects.document_identity import DocumentIdentity, saber_claim_key
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,11 @@ logger = logging.getLogger(__name__)
 class BulkIngestDocumentsUseCase:
     """
     ``worker`` = un archivo: duplicate_guard → ingest → catálogo.
+
+    Identidad por documento: ``per_file_kwargs[path]["document_identity"]`` (un
+    :class:`DocumentIdentity`). Con ``saber_id`` el guard de duplicados mira solo ese
+    saber y, si el mismo documento lógico cambió, tras ingerir la versión nueva se poda
+    la anterior con ``saber_repository`` (si no hay, se avisa y la anterior queda).
     """
 
     def __init__(
@@ -35,11 +42,13 @@ class BulkIngestDocumentsUseCase:
         catalog_repository: CatalogRepository,
         *,
         settings: Optional[Settings] = None,
+        saber_repository: Optional[SaberRepository] = None,
     ):
         self._ingest = ingest_document_use_case
         self._guard = duplicate_guard
         self._catalog = catalog_repository
         self._settings = settings or get_settings()
+        self.saber_repository = saber_repository
 
     def execute(
         self,
@@ -63,18 +72,33 @@ class BulkIngestDocumentsUseCase:
             abstract_text = meta.pop("abstract_text", None)
             embedded_meta = meta.pop("embedded_metadata", None)
             title_catalog = meta.pop("title", None)
+            identity: Optional[DocumentIdentity] = meta.pop("document_identity", None)
+            if identity is not None and identity.is_empty:
+                identity = None
+            saber_id = identity.saber_id if identity is not None else None
+            logical_name = identity.name_for(file_path) if identity is not None else None
             n_doi = normalize_doi(doi)
-            if n_doi and not self._catalog.try_claim_ingest(n_doi, f"bulk-{holder_base}-{ix}"):
+            claim_key = n_doi
+            if n_doi and saber_id is not None:
+                claim_key = saber_claim_key(saber_id, n_doi)
+            if n_doi and not self._catalog.try_claim_ingest(claim_key, f"bulk-{holder_base}-{ix}"):
                 return (file_path, "skipped", "claim_not_acquired_same_doi")
+            guard_kw: Dict[str, Any] = {}
+            if saber_id is not None:
+                # Solo se pasa con ámbito: guards de terceros siguen funcionando sin él.
+                guard_kw = {"saber_id": saber_id, "logical_name": logical_name}
             chk = self._guard.evaluate(
                 file_path,
                 doi=n_doi or doi,
                 external_id=external_id,
                 abstract_text=abstract_text,
                 embedded_metadata=embedded_meta,
+                **guard_kw,
             )
             if chk.should_skip_ingest:
                 return (file_path, "skipped", chk.reason)
+            if identity is not None:
+                meta["document_identity"] = identity
 
             uid = meta.pop("source_document_uid", None) or str(uuid.uuid4())
             try:
@@ -114,13 +138,18 @@ class BulkIngestDocumentsUseCase:
                     abstract_text=abstract_text,
                     abstract_embedding=abs_emb,
                     embedding_model=embed_model,
-                    canonical_filename=file_path.name,
+                    canonical_filename=logical_name or file_path.name,
                     source_sha256=digest,
                     source_size_bytes=stat.st_size,
                     embedded_file_metadata_snapshot=snapshot,
                     ingested_at=None,
+                    saber_id=saber_id,
+                    logical_name=identity.logical_name if identity is not None else None,
+                    properties=dict(identity.properties) if identity is not None else None,
                 )
                 self._catalog.merge_article(row)
+                if getattr(chk, "replaces_previous_version", False) and saber_id is not None:
+                    self._prune_previous(saber_id, logical_name or file_path.name, uid)
                 logger.info(
                     "Bulk ingest ok %s chunks=%s doc_uid=%s", file_path, len(chunks), uid
                 )
@@ -149,6 +178,18 @@ class BulkIngestDocumentsUseCase:
                 outcomes.append(fut.result())
         return outcomes
 
+    def _prune_previous(self, saber_id: str, logical_name: str, keep_uid: str) -> None:
+        if self.saber_repository is None:
+            logger.warning(
+                "Document %s changed in saber %s but no saber_repository is configured; "
+                "the previous version stays in the graph",
+                logical_name,
+                saber_id,
+            )
+            return
+        counts = self.saber_repository.prune_previous_versions(saber_id, logical_name, keep_uid)
+        logger.info("Pruned previous version of %s in saber %s: %s", logical_name, saber_id, counts)
+
     def close(self) -> None:
         """Cierra driver/sesiones del repositorio de ingesta subyacente."""
         ing = self._ingest
@@ -156,3 +197,9 @@ class BulkIngestDocumentsUseCase:
             ing.chunk_repository.close()
         if hasattr(ing.index_service, "close"):
             ing.index_service.close()
+        for extra in (self._catalog, getattr(ing, "catalog_repository", None), self.saber_repository):
+            if extra is not None and hasattr(extra, "close"):
+                try:
+                    extra.close()
+                except Exception as exc:  # pragma: no cover - cierre best-effort
+                    logger.debug("close() failed on %s: %s", type(extra).__name__, exc)

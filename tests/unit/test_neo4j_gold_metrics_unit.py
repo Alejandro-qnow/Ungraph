@@ -35,6 +35,29 @@ def test_relation_pair_recall_both_endpoints():
     assert m["relation_pair_recall"] == 0.5
 
 
+def test_entity_recall_fuzzy_substring_both_directions():
+    # gold "Clifford+T" no matchea exacto contra extraído "Clifford" (fragmentado)
+    m_exact = entity_recall_from_names(["Clifford+T"], ["Clifford"])
+    assert m_exact["entity_recall"] == 0.0
+    m_fuzzy = entity_recall_from_names(["Clifford+T"], ["Clifford"], fuzzy=True)
+    assert m_fuzzy["entity_recall"] == 1.0
+
+
+def test_entity_recall_fuzzy_respects_min_length():
+    # "GA" es muy corto -- no debe matchear por containment aunque aparezca
+    # dentro de una palabra más larga (falso positivo evitado a propósito).
+    m = entity_recall_from_names(["GA"], ["organGAnization"], fuzzy=True)
+    assert m["entity_recall"] == 0.0
+
+
+def test_relation_pair_recall_fuzzy():
+    pairs = [{"subject": "Clifford+T", "object": "Differentiable Quantum Architecture Search (DiffQAS)"}]
+    m_exact = relation_pair_recall_from_names(pairs, ["Clifford", "DiffQAS"])
+    assert m_exact["relation_pair_recall"] == 0.0
+    m_fuzzy = relation_pair_recall_from_names(pairs, ["Clifford", "DiffQAS"], fuzzy=True)
+    assert m_fuzzy["relation_pair_recall"] == 1.0
+
+
 def test_transform_from_gold_dict():
     gold = {
         "entities": ["A", "B"],

@@ -3,7 +3,7 @@ Post-ingest topology checks for FILE_PAGE_CHUNK and related lexical graphs.
 
 Validates invariants so patterns do not "step on" each other: scoped NEXT_CHUNK,
 lexical layer (File/Page/Chunk) vs inferred layer (Entity/Fact) stays a convention
-documented in docs/PLAN_MAESTRO.md — this module only asserts structural rules.
+documented in the concepts docs — this module only asserts structural rules.
 """
 
 from __future__ import annotations

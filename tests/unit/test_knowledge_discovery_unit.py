@@ -8,6 +8,7 @@ import pytest
 
 from ungraph.evaluation.knowledge_discovery import (
     detect_entity_communities,
+    detect_entity_communities_attributed,
     find_common_neighbor_candidates,
     find_embedding_bridge_candidates,
     find_priority_relations_to_critique,
@@ -134,6 +135,46 @@ def test_detect_entity_communities_degrades_without_gds():
     assert result == {}
 
 
+def test_detect_entity_communities_attributed_degrades_without_gds():
+    driver = MagicMock()
+    session = MagicMock()
+    driver.session.return_value.__enter__.return_value = session
+    session.run.side_effect = Exception("GDS no disponible")
+
+    result = detect_entity_communities_attributed(driver, database="neo4j")
+
+    assert result == {}
+
+
+def test_detect_entity_communities_attributed_adds_semantic_edge_and_cleans_up():
+    """Alpha y Beta tienen embeddings identicos (sim=1.0) -> se anade una arista
+    semantica temporal antes de Louvain, y se borra despues (finally)."""
+    driver = MagicMock()
+    session = MagicMock()
+    driver.session.return_value.__enter__.return_value = session
+
+    session.run.side_effect = [
+        _result(single_val={"v": "2.24.0"}),  # version check
+        _result(rows=[{"name": "Alpha", "freq": 3}, {"name": "Beta", "freq": 2}]),  # freq
+        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding Alpha
+        _result(rows=[{"emb": [1.0, 0.0]}]),  # embedding Beta
+        _result(),  # MERGE arista semantica scratch Alpha-Beta
+        _result(single_val={"exists": False}),  # graph.exists
+        _result(),  # graph.project
+        _result(rows=[{"name": "Alpha", "communityId": 0}, {"name": "Beta", "communityId": 0}]),  # louvain
+        _result(),  # graph.drop (finally interno)
+        _result(),  # DELETE aristas scratch (finally externo)
+    ]
+
+    result = detect_entity_communities_attributed(driver, database="neo4j", semantic_similarity_threshold=0.75)
+
+    assert result == {"Alpha": 0, "Beta": 0}
+    # Las 10 llamadas esperadas se consumieron (incluye el cleanup de aristas scratch).
+    assert session.run.call_count == 10
+    delete_call = session.run.call_args_list[-1]
+    assert "DELETE" in delete_call.args[0]
+
+
 def test_find_embedding_bridge_candidates_finds_cross_community_similarity():
     """A y C estan en comunidades distintas, sin camino, con embedding casi
     identico -> candidato. B esta en la misma comunidad que A (se omite) y
@@ -199,7 +240,7 @@ def test_find_embedding_bridge_candidates_skips_pairs_already_connected():
 
 def test_find_embedding_bridge_candidates_filters_table_fragment_noise():
     """'Digital Card Game 40.9' es ruido real (celda de tabla fusionada al
-    nombre de la entidad, encontrado en la corrida sobre corpus_b) -- debe
+    nombre de la entidad al extraer de un PDF) -- debe
     quedar fuera de los representativos, aunque su embedding sea casi
     identico al de otra entidad."""
     driver = MagicMock()

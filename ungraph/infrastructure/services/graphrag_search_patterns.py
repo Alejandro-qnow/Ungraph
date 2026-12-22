@@ -28,9 +28,14 @@ class GraphRAGSearchPatterns:
     ) -> Tuple[str, Dict[str, Any]]:
         """
         Búsqueda full-text simple usando índice de texto completo.
-        
+
         Este es el patrón más básico y rápido. Útil para búsquedas por palabras clave.
-        
+
+        Cuándo usar: la pregunta usa términos literales que probablemente
+        aparecen tal cual en el texto (nombres propios, códigos, jerga exacta).
+        Cuándo NO usar: paráfrasis o sinónimos -- ahí conviene ``vector_search``/
+        ``hybrid_search`` (``Neo4jSearchService``), que capturan similitud semántica.
+
         Args:
             query_text: Texto a buscar
             limit: Número máximo de resultados
@@ -68,9 +73,16 @@ class GraphRAGSearchPatterns:
     ) -> Tuple[str, Dict[str, Any]]:
         """
         Búsqueda full-text con filtros por metadatos.
-        
+
         Útil para buscar solo en documentos específicos o filtrar por propiedades.
-        
+
+        Cuándo usar: cuando el scope de la pregunta ya está acotado por fuera
+        del texto (un documento, un rango de páginas, un idioma) y filtrar
+        antes de rankear reduce ruido y falsos positivos léxicos.
+        Cuándo NO usar: si el filtro es tan restrictivo que ``limit`` rara vez
+        se alcanza -- revisar si el filtro debería vivir en la capa de
+        aplicación en vez de en cada query de retrieval.
+
         Args:
             query_text: Texto a buscar
             metadata_filters: Dict con propiedades a filtrar (ej: {"filename": "doc.md"})
@@ -125,9 +137,17 @@ class GraphRAGSearchPatterns:
     ) -> Tuple[str, Dict[str, Any]]:
         """
         Busca en nodos padre y expande a todos sus hijos relacionados.
-        
+
         Útil cuando necesitas contexto completo de una sección o página.
-        
+
+        Cuándo usar: el chunk que matchea es demasiado pequeño para responder
+        solo (ej. una frase suelta de una tabla) y se necesita el resto de la
+        página/sección para dar contexto completo al LLM consumidor.
+        Cuándo NO usar: corpus donde las páginas son muy largas -- devolver
+        todos los hijos puede saturar la ventana de contexto; en ese caso
+        preferir ``local_retriever`` (vecindad acotada por profundidad) o
+        bajar ``limit``.
+
         Args:
             query_text: Texto a buscar
             parent_label: Label del nodo padre (default: "Page")

@@ -32,9 +32,9 @@ _TRAILING_TABLE_NUMBER = re.compile(r"\d+\.\d*\.?$")
 
 def _looks_like_table_fragment(name: str) -> bool:
     """``True`` si ``name`` termina en un numero decimal suelto (``"...40.9"``,
-    ``"...0.1."``) -- patron real de ruido encontrado en ``find_embedding_bridge_candidates``
-    sobre ``corpus_b``: celdas de tabla (benchmarks de AgentBench, metricas de
-    QSPR) mal fusionadas al nombre de la entidad durante la extraccion. No
+    ``"...0.1."``) -- patron de ruido frecuente al extraer entidades de PDFs:
+    celdas de tabla (metricas, resultados) mal fusionadas al nombre de la
+    entidad durante la extraccion. No
     cubierto por ``is_low_value_entity_name`` porque el nombre SI tiene letras
     y tokens no numericos (p. ej. "Digital Card Game 40.9") -- la heuristica
     aqui es mas especifica: mira solo el ULTIMO token.
@@ -156,6 +156,7 @@ def detect_entity_communities(
     database: str = "neo4j",
     exclude_entity_types: tuple = ("Person", "Location"),
     graph_name: str = "ungraph-entity-communities",
+    deterministic: bool = True,
 ) -> Dict[str, int]:
     """``{entity_name: community_id}`` vía Louvain (GDS) sobre el co-grafo de :Entity.
 
@@ -163,6 +164,14 @@ def detect_entity_communities(
     ``discovery_semantic``) y ``corpus_orientation`` (resumen barato de un corpus
     para que un agente lo escanee sin leer todo). Degrada a ``{}`` si GDS no está
     disponible -- igual que el resto de este módulo, Ungraph nunca exige GDS.
+
+    ``deterministic=True`` (default) fuerza ``concurrency: 1``: sin esto, Louvain reparte comunidades de forma distinta
+    entre corridas sobre el mismo grafo (el orden de "local moving" depende
+    de la paralelización), lo que hacía indistinguible la varianza del
+    algoritmo de una señal real. Nota: GDS Louvain **no** soporta
+    ``randomSeed`` como config key (falla con
+    ``Unexpected configuration key: randomSeed`` en esta versión) -- la única
+    palanca de reproducibilidad real disponible es forzar un solo hilo.
     """
     try:
         with driver.session(database=database) as session:
@@ -187,9 +196,10 @@ def detect_entity_communities(
             name=graph_name,
         )
         try:
+            louvain_config = "{concurrency: 1}" if deterministic else "{}"
             rows = session.run(
-                """
-                CALL gds.louvain.stream($name)
+                f"""
+                CALL gds.louvain.stream($name, {louvain_config})
                 YIELD nodeId, communityId
                 WITH gds.util.asNode(nodeId) AS n, communityId
                 WHERE NOT n.type IN $excluded
@@ -202,6 +212,145 @@ def detect_entity_communities(
                 communities[rec["name"]] = rec["communityId"]
         finally:
             session.run("CALL gds.graph.drop($name)", name=graph_name)
+    return communities
+
+
+def detect_entity_communities_attributed(
+    driver: Driver,
+    *,
+    database: str = "neo4j",
+    exclude_entity_types: tuple = ("Person", "Location"),
+    semantic_similarity_threshold: float = 0.8,
+    max_entities_for_embedding: int = 300,
+    graph_name: str = "ungraph-entity-communities-attributed",
+    scratch_relationship_type: str = "SEMANTICALLY_SIMILAR_SCRATCH",
+    deterministic: bool = True,
+) -> Dict[str, int]:
+    """``{entity_name: community_id}`` vía Louvain ponderado, estructura + semántica.
+
+    Contraste con ``detect_entity_communities`` (puramente estructural: Louvain
+    sobre coocurrencia, sin mirar significado), en la línea de ArchRAG: la detección solo-estructural favorece ubicuidad, no
+    especificidad, porque trata todas las aristas igual sin importar qué
+    tan relacionadas semánticamente estén las entidades.
+
+    Mecanismo: añade aristas temporales ``SEMANTICALLY_SIMILAR_SCRATCH {weight}``
+    entre pares de entidades cuyo embedding (centroide de ``Chunk.embeddings``
+    de los chunks que las mencionan, mismo cálculo que
+    ``find_embedding_bridge_candidates``) supera ``semantic_similarity_threshold``,
+    proyecta un grafo GDS con TODAS las relaciones (estructurales con peso
+    default 1.0 + las nuevas con su similitud real) y corre Louvain con
+    ``relationshipWeightProperty``. Las aristas temporales se eliminan al
+    final (``finally``) -- no contaminan el grafo entre llamadas.
+
+    Acotado por costo: solo calcula embeddings para las
+    ``max_entities_for_embedding`` entidades de mayor frecuencia global
+    (evita O(n^2) sobre miles de entidades). Degrada a ``{}`` si GDS no está
+    disponible, igual que ``detect_entity_communities``.
+    """
+    try:
+        with driver.session(database=database) as session:
+            session.run("RETURN gds.version() AS v").single()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("GDS no disponible, sin deteccion de comunidades atribuida: %s", exc)
+        return {}
+
+    with driver.session(database=database) as session:
+        rows = session.run(
+            """
+            MATCH (c:Chunk)-[:MENTIONS]->(e:Entity)
+            WHERE NOT e.type IN $excluded
+            RETURN e.name AS name, count(DISTINCT c.source_document_uid) AS freq
+            ORDER BY freq DESC
+            LIMIT $max_n
+            """,
+            excluded=list(exclude_entity_types),
+            max_n=max_entities_for_embedding,
+        )
+        candidate_names = [
+            rec["name"] for rec in rows
+            if not is_low_value_entity_name(rec["name"]) and not _looks_like_table_fragment(rec["name"])
+        ]
+
+    embeddings: Dict[str, List[float]] = {}
+    with driver.session(database=database) as session:
+        for name in candidate_names:
+            emb_rows = session.run(
+                """
+                MATCH (c:Chunk)-[:MENTIONS]->(e:Entity {name: $name})
+                WHERE c.embeddings IS NOT NULL
+                RETURN c.embeddings AS emb LIMIT 5
+                """,
+                name=name,
+            )
+            vecs = [rec["emb"] for rec in emb_rows if rec["emb"]]
+            if vecs:
+                dim = len(vecs[0])
+                embeddings[name] = [sum(v[i] for v in vecs) / len(vecs) for i in range(dim)]
+
+    names_list = list(embeddings.keys())
+    semantic_pairs: List[tuple] = []
+    for i in range(len(names_list)):
+        for j in range(i + 1, len(names_list)):
+            a, b = names_list[i], names_list[j]
+            sim = _cosine_similarity(embeddings[a], embeddings[b])
+            if sim >= semantic_similarity_threshold:
+                semantic_pairs.append((a, b, sim))
+
+    communities: Dict[str, int] = {}
+    with driver.session(database=database) as session:
+        try:
+            for a, b, sim in semantic_pairs:
+                session.run(
+                    f"""
+                    MATCH (x:Entity {{name: $a}}), (y:Entity {{name: $b}})
+                    MERGE (x)-[r:{scratch_relationship_type}]-(y)
+                    SET r.weight = $sim
+                    """,
+                    a=a, b=b, sim=sim,
+                )
+
+            exists = session.run(
+                "CALL gds.graph.exists($name) YIELD exists", name=graph_name
+            ).single()["exists"]
+            if exists:
+                session.run("CALL gds.graph.drop($name)", name=graph_name)
+            session.run(
+                """
+                CALL gds.graph.project(
+                    $name, 'Entity',
+                    {ALL: {type: '*', orientation: 'UNDIRECTED', properties: {weight: {defaultValue: 1.0}}}}
+                )
+                """,
+                name=graph_name,
+            )
+            try:
+                louvain_config = (
+                    "{relationshipWeightProperty: 'weight', concurrency: 1}"
+                    if deterministic
+                    else "{relationshipWeightProperty: 'weight'}"
+                )
+                rows = session.run(
+                    f"""
+                    CALL gds.louvain.stream($name, {louvain_config})
+                    YIELD nodeId, communityId
+                    WITH gds.util.asNode(nodeId) AS n, communityId
+                    WHERE NOT n.type IN $excluded
+                    RETURN n.name AS name, communityId
+                    """,
+                    name=graph_name,
+                    excluded=list(exclude_entity_types),
+                )
+                for rec in rows:
+                    communities[rec["name"]] = rec["communityId"]
+            finally:
+                session.run("CALL gds.graph.drop($name)", name=graph_name)
+        finally:
+            session.run(f"MATCH ()-[r:{scratch_relationship_type}]-() DELETE r")
+
+    logger.info(
+        "detect_entity_communities_attributed: %d aristas semánticas añadidas (umbral=%.2f), %d entidades asignadas",
+        len(semantic_pairs), semantic_similarity_threshold, len(communities),
+    )
     return communities
 
 
@@ -330,9 +479,8 @@ def _entity_bridge_scores(
     mencionada en varios ``source_document_uid`` distintos, y/o que actúa
     estructuralmente como puente (betweenness alto), es más interesante para
     criticar primero que una mención trivial de un solo documento. Excluye tipos
-    de entidad de bajo valor para este propósito (``Person``/``Location`` -- en
-    corpus_a, 602 de ~2100 entidades son "Person", en su mayoría autores
-    citados, no conceptos). Degrada con gracia (betweenness=0 para todas) si GDS
+    de entidad de bajo valor para este propósito (``Person``/``Location`` -- en papers
+    científicos suelen ser autores citados, no conceptos). Degrada con gracia (betweenness=0 para todas) si GDS
     no está disponible -- el span multi-documento solo no requiere GDS.
     """
     span: Dict[str, int] = {}

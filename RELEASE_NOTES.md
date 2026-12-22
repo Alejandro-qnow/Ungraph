@@ -4,6 +4,39 @@
 
 ---
 
+## Unreleased — ingesta por saber (2026-12-09)
+
+Sin bump de versión (`pyproject.toml` sigue en 0.1.6). Todo es **compatible hacia atrás**:
+los parámetros nuevos son opcionales y, sin ellos, la ingesta escribe lo mismo que 0.1.6.
+Detalle y ejemplos: `docs/api/sp-public-api.md` § "Ingesta por saber".
+
+- **Identidad lógica por documento** (`DocumentSpec` / `DocumentIdentity`):
+  `logical_name` (el `filename` en el grafo), `saber_id` y `properties` extra en
+  `File`/`Page`/`Chunk`/`BibliographicArticle`. Con saber, `File`/`Page` se identifican por
+  `(filename, saberId)` y el guard de duplicados es por saber (no global): un documento sin
+  cambios se salta (`saber_document_unchanged`) y uno cambiado reemplaza su versión anterior.
+- **Inferencia apagable**: `inference_mode="none"` (también `UNGRAPH_INFERENCE_MODE=none`)
+  en `bulk_ingest_documents`, `ingest_document`, `IngestSession` y las factorías.
+- **`IngestSession`**: un caso de uso bulk por sesión (modelo de embeddings cargado una vez)
+  y `embedding_offline` (`never`/`auto`/`always`, `UNGRAPH_EMBEDDING_OFFLINE`): con `auto`/
+  `always` el modelo se carga con `local_files_only=True` (sin red si está en caché).
+- **Borrado por saber**: `ungraph.delete_saber(saber_id, documents=None)` y
+  `ungraph.list_saber_documents(saber_id)` (`Neo4jSaberRepository`).
+- `BulkIngestDocumentsUseCase.close()` ahora también cierra los drivers del catálogo.
+- **`ungraph.__version__`** se lee de los metadatos del paquete instalado (antes estaba fijo en `0.1.5`, también dentro del wheel 0.1.6).
+- **Docs:** página nueva "Alcance y límites" (`docs/concepts/sp-scope.md`).
+- **Pendiente (diseñado, no implementado): tabular con saber.** `ingest_tabular` hace
+  `MERGE` de filas por claves naturales con constraints `UNIQUE` globales y de
+  `TabularSource` por nombre de tabla (`source IS UNIQUE`), así que dos saberes con la misma
+  tabla comparten nodos. Diseño propuesto: (1) `TabularSource.source = "<saber>::<nombre>"`
+  + `saberId`; (2) filas con `saberId` dentro de la clave (`NODE KEY (saberId, …)`) cuando hay
+  saber, lo que exige constraints distintos a los actuales; (3) `delete_saber` borra el
+  `TabularSource` del saber, las filas que solo cuelgan de él (`HAS_ROW`) y los nodos
+  dimensión que quedan huérfanos. Mientras tanto, no ingieras tablas en un saber que
+  quieras poder borrar.
+
+---
+
 ## 🧪 Sin versión asignada (rama `feature/infer-harness-agentic`, 2026-10-26)
 
 Trabajo experimental, **no incluido en ningún release publicado** (el paquete

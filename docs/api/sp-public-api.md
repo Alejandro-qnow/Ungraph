@@ -78,6 +78,48 @@ Equivalente: `from ungraph.reasoning import mine_knowledge, …`.
 
 ---
 
+### Ingesta por saber: `bulk_ingest_documents`, `IngestSession`, `delete_saber` (Unreleased)
+
+Un **saber** es un conjunto de documentos que se ingiere y se borra junto (p. ej. los docs
+de un repositorio). Todo es opcional: sin `saber_id`, `DocumentSpec` ni `properties` la
+ingesta es la de 0.1.6 (`File` global por nombre de archivo, catálogo de duplicados global).
+
+```python
+from ungraph import DocumentSpec, IngestSession
+
+docs = [
+    DocumentSpec("/repo/README.md", logical_name="README.md", properties={"relPath": "README.md"}),
+    DocumentSpec("/repo/docs/README.md", logical_name="docs/README.md"),
+]
+
+# Una llamada (carga el modelo de embeddings en cada llamada):
+ungraph.bulk_ingest_documents(docs, saber_id="saber-42", properties={"projectId": "p1"},
+                              inference_mode="none")
+
+# Varias llamadas con un solo modelo cargado y sin red si el modelo está en caché:
+with IngestSession(inference_mode="none", embedding_offline="auto") as s:
+    s.ingest(docs, saber_id="saber-42")                    # [(path, status, detail), ...]
+    s.list_saber_documents("saber-42")                     # {logical_name: sha256}
+    s.delete_saber("saber-42", documents=["docs/README.md"])
+
+ungraph.delete_saber("saber-42")      # todo lo que el saber creó; devuelve conteos
+```
+
+| Parámetro / función | Qué hace |
+|---|---|
+| `DocumentSpec(path, logical_name, saber_id, properties)` | `logical_name` es el `filename` en el grafo (en vez del nombre físico; la ruta absoluta no se guarda en `source_parent_uids`). |
+| `saber_id=` | `File`/`Page` se identifican por `(filename, saberId)`; `File`, `Page`, `Chunk` y `BibliographicArticle` llevan `saberId`. El guard de duplicados mira solo ese saber: documento sin cambios → `skipped`/`saber_document_unchanged`; cambiado → se ingiere y se poda la versión anterior; mismo contenido con otro nombre en el saber → `saber_sha256_match`. |
+| `properties=` | Propiedades escalares extra en `File`/`Page`/`Chunk`/catálogo (`SET n += $props`). Claves `[A-Za-z_][A-Za-z0-9_]*`, no reservadas (`saberId`, `filename`, `chunk_id`…). |
+| `inference_mode=` | Override por llamada de `UNGRAPH_INFERENCE_MODE`; `"none"` apaga la fase Inference (sin `Entity`/`Fact` compartidos). También en `ingest_document`. |
+| `embedding_offline=` | `"never"` (default fuera de la sesión), `"auto"` (default de `IngestSession`: solo caché local, descarga si falta), `"always"` (solo caché; error si falta). |
+| `delete_saber(saber_id, documents=None)` | Borra `Chunk`, `RetrievalChunk`, `Fact` derivados, relaciones inferidas de esos chunks, `Entity`/`Question` que quedan huérfanas (no las `Curated`/`Invalid`), `Page`, `File`, catálogo e `IngestClaim` del saber. No toca nada sin `saberId`. |
+| `list_saber_documents(saber_id)` | `{logical_name: sha256}` del catálogo del saber. |
+
+Limitaciones: el ámbito por saber solo funciona con el patrón `FILE_PAGE_CHUNK` (con otro
+patrón, `ValueError`). `ingest_tabular` todavía no acepta saber (ver `RELEASE_NOTES.md`).
+
+---
+
 ### `search`
 
 ```python

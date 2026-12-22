@@ -17,31 +17,18 @@ from ungraph.application.dependencies import (
 )
 from ungraph.cli.report_link import echo_eti_report_link
 from ungraph.core.configuration import configure, get_settings
+from ungraph.utils.document_paths import SUPPORTED_DOC_SUFFIXES, collect_document_paths
 
 logger = logging.getLogger(__name__)
 
-_DOC_SUFFIXES = frozenset(
-    {
-        ".md",
-        ".markdown",
-        ".txt",
-        ".html",
-        ".htm",
-        ".pdf",
-        ".doc",
-        ".docx",
-    }
-)
+_DOC_SUFFIXES = SUPPORTED_DOC_SUFFIXES
 
 
 def _collect_folder_paths(folder: Path) -> list[Path]:
-    if not folder.is_dir():
-        raise typer.BadParameter(f"No es una carpeta: {folder}")
-    paths: list[Path] = []
-    for p in sorted(folder.rglob("*")):
-        if p.is_file() and p.suffix.lower() in _DOC_SUFFIXES:
-            paths.append(p)
-    return paths
+    try:
+        return collect_document_paths(folder)
+    except NotADirectoryError as ex:
+        raise typer.BadParameter(str(ex)) from ex
 
 
 def _download_url_to_temp_html(url: str) -> Path:

@@ -34,13 +34,20 @@ if TYPE_CHECKING:
     from ungraph.domain.services.search_service import SearchResult
     from ungraph.domain.value_objects.graph_pattern import GraphPattern
     from ungraph.domain.value_objects.web_document import ExtractionRecipe, WebDocument
+    from ungraph.domain.value_objects.document_identity import DocumentIdentity, DocumentSpec
+    from ungraph.application.ingest_session import IngestSession
 
 try:
     from .core.configuration import get_settings, configure, reset_configuration
 except ImportError:
     from ungraph.core.configuration import get_settings, configure, reset_configuration
 
-__version__ = "0.1.5"
+try:  # una sola fuente de verdad: la versión de pyproject.toml instalada
+    from importlib.metadata import PackageNotFoundError as _PNF, version as _pkg_version
+
+    __version__ = _pkg_version("ungraph")
+except _PNF:  # árbol de fuentes sin instalar
+    __version__ = "0+unknown"
 __all__ = [
     # Configuration functions
     "configure",
@@ -49,6 +56,8 @@ __all__ = [
     # Funciones de alto nivel
     "ingest_document",
     "bulk_ingest_documents",
+    "delete_saber",
+    "list_saber_documents",
     "search",
     "vector_search",
     "hybrid_search",
@@ -75,6 +84,9 @@ __all__ = [
     "GraphPattern",
     "ExtractionRecipe",
     "WebDocument",
+    "DocumentSpec",
+    "DocumentIdentity",
+    "IngestSession",
 ]
 
 
@@ -101,6 +113,8 @@ def ingest_document(
     extraction_recipe: Optional[Any] = None,
     source_url: Optional[str] = None,
     retrieval_optimization: bool = False,
+    *,
+    inference_mode: Optional[str] = None,
 ) -> List[Chunk]:
     """
     Ingest a document into the knowledge graph.
@@ -127,6 +141,8 @@ def ingest_document(
             when using the default Neo4j repository, persists ``(:RetrievalChunk)``
             linked with ``HAS_RETRIEVAL_VIEW`` from ``(:Chunk)``. Full text remains on
             ``Chunk.page_content``.
+        inference_mode: Override of ``UNGRAPH_INFERENCE_MODE`` for this call only
+            (``"none"`` disables the Inference phase). None = global configuration.
     
     Returns:
         List of created Chunks
@@ -187,10 +203,14 @@ def ingest_document(
     # Import here to avoid circular import with application.dependencies
     from ungraph.application.dependencies import create_ingest_document_use_case
     
+    factory_kw: Dict[str, Any] = {}
+    if inference_mode is not None:
+        factory_kw["inference_mode"] = inference_mode
     use_case = create_ingest_document_use_case(
         settings=settings,
         database=db_name,
         embedding_model=emb_model,
+        **factory_kw,
     )
     
     loader_kw: Dict[str, Any] = {}
@@ -218,13 +238,18 @@ def ingest_document(
 
 
 def bulk_ingest_documents(
-    paths: List[str | Path],
+    paths: List[str | Path | "DocumentSpec"],
     chunk_size: int = 1000,
     chunk_overlap: int = 200,
     clean_text: bool = True,
     database: Optional[str] = None,
     embedding_model: Optional[str] = None,
     inference_language: str = "en",
+    *,
+    saber_id: Optional[str] = None,
+    properties: Optional[Dict[str, Any]] = None,
+    inference_mode: Optional[str] = None,
+    embedding_offline: Optional[str] = None,
 ) -> List[Tuple[str, str, Optional[str]]]:
     """
     Ingiere varios documentos (duplicate guard + catálogo), con concurrencia acotada.
@@ -235,37 +260,100 @@ def bulk_ingest_documents(
     documentos.
 
     Args:
-        paths: Rutas a los archivos a ingerir.
+        paths: Rutas a los archivos a ingerir, o ``DocumentSpec`` con identidad lógica
+            por documento (``logical_name``, ``saber_id``, ``properties``).
         chunk_size / chunk_overlap / clean_text: Igual que ``ingest_document``.
         database: Base Neo4j (opcional).
         embedding_model: Modelo de embeddings (opcional).
         inference_language: 'en' o 'es'.
+        saber_id: Saber por defecto de todos los documentos. Con saber, ``File``/``Page``
+            se identifican por ``(filename, saberId)``, el guard de duplicados mira solo
+            ese saber, un documento sin cambios se salta (``saber_document_unchanged``) y
+            uno cambiado reemplaza su versión anterior. Borrable con ``delete_saber``.
+        properties: Propiedades extra (escalares) para File/Page/Chunk/catálogo; se
+            combinan con las de cada ``DocumentSpec`` (gana la del documento).
+        inference_mode: Override de ``UNGRAPH_INFERENCE_MODE`` para esta llamada;
+            ``"none"`` apaga la inferencia (sin Entity/Fact compartidos). None = settings.
+        embedding_offline: ``"never"``/``"auto"``/``"always"`` (ver
+            ``UNGRAPH_EMBEDDING_OFFLINE``). None = settings.
 
     Returns:
         Lista de ``(path, status, detail)`` — ``status`` es ``ok``/``skipped``/``error``.
+
+    Para varias llamadas seguidas usa ``IngestSession`` (carga el modelo una vez).
     """
     settings = get_settings()
     db_name = database or settings.neo4j_database
     emb_model = embedding_model or settings.embedding_model
 
     from ungraph.application.dependencies import create_bulk_ingest_documents_use_case
+    from ungraph.application.ingest_session import build_bulk_inputs
+
+    path_list, per_file = build_bulk_inputs(paths, saber_id=saber_id, properties=properties)
+    factory_kw: Dict[str, Any] = {}
+    if inference_mode is not None:
+        factory_kw["inference_mode"] = inference_mode
+    if embedding_offline is not None:
+        factory_kw["embedding_offline"] = embedding_offline
+    execute_kw: Dict[str, Any] = {}
+    if per_file:
+        execute_kw["per_file_kwargs"] = per_file
 
     bulk = create_bulk_ingest_documents_use_case(
         settings=settings,
         database=db_name,
         embedding_model=emb_model,
         inference_language=inference_language,
+        **factory_kw,
     )
     try:
         outcomes = bulk.execute(
-            [Path(p) for p in paths],
+            path_list,
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
             clean_text=clean_text,
+            **execute_kw,
         )
         return [(str(p), status, detail) for p, status, detail in outcomes]
     finally:
         bulk.close()
+
+
+def delete_saber(
+    saber_id: str,
+    documents: Optional[List[str]] = None,
+    database: Optional[str] = None,
+) -> Dict[str, int]:
+    """Borra todo lo que un saber creó (o solo ``documents``, por nombre lógico).
+
+    Chunks, RetrievalChunk, Facts derivados, relaciones inferidas de esos chunks,
+    entidades/preguntas que quedan huérfanas, Page, File, catálogo
+    (``BibliographicArticle``) e ``IngestClaim`` del saber. Nada sin ``saberId``.
+
+    Returns:
+        Conteos por tipo (``chunks``, ``facts``, ``pages``, ``files``, ``catalog``…).
+    """
+    from ungraph.application.dependencies import create_saber_repository
+
+    repo = create_saber_repository(database=database or get_settings().neo4j_database)
+    try:
+        return repo.delete_saber(saber_id, documents=documents)
+    finally:
+        repo.close()
+
+
+def list_saber_documents(
+    saber_id: str,
+    database: Optional[str] = None,
+) -> Dict[str, Optional[str]]:
+    """``{logical_name: sha256}`` de los documentos catalogados en el saber."""
+    from ungraph.application.dependencies import create_saber_repository
+
+    repo = create_saber_repository(database=database or get_settings().neo4j_database)
+    try:
+        return repo.list_documents(saber_id)
+    finally:
+        repo.close()
 
 
 def search(
@@ -937,6 +1025,9 @@ _EXPORT_LAZY = {
         "ExtractionRecipe",
     ),
     "WebDocument": ("ungraph.domain.value_objects.web_document", "WebDocument"),
+    "DocumentSpec": ("ungraph.domain.value_objects.document_identity", "DocumentSpec"),
+    "DocumentIdentity": ("ungraph.domain.value_objects.document_identity", "DocumentIdentity"),
+    "IngestSession": ("ungraph.application.ingest_session", "IngestSession"),
 }
 
 

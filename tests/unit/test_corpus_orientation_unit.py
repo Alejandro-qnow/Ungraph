@@ -48,12 +48,14 @@ def test_build_corpus_orientation_summarizes_communities_with_real_excerpt():
         _result(),  # graph.drop
         _result(
             rows=[
-                {"name": "Kernel", "span": 3},
-                {"name": "Feature Map", "span": 2},
-                {"name": "AgentBench", "span": 1},
+                # Kernel: ubicuo (3 docs) pero mencionado solo 1x por doc -> genérico.
+                {"name": "Kernel", "span": 3, "mentions": 3},
+                # Feature Map: concentrado en 2 docs pero repetido 3x por doc -> específico.
+                {"name": "Feature Map", "span": 2, "mentions": 6},
+                {"name": "AgentBench", "span": 1, "mentions": 2},
             ]
-        ),  # span
-        _result(single_val={"text": "Kernel methods map data into feature space.", "filename": "doc_a.md"}),
+        ),  # span + mentions
+        _result(single_val={"text": "Feature Map projects data into kernel space.", "filename": "doc_a.md"}),
         _result(single_val={"text": "AgentBench evaluates LLM agents.", "filename": "doc_b.md"}),
     ]
 
@@ -62,6 +64,8 @@ def test_build_corpus_orientation_summarizes_communities_with_real_excerpt():
     assert len(communities) == 2
     biggest = communities[0]
     assert biggest["size"] == 2
-    assert biggest["top_entities"] == ["Kernel", "Feature Map"]
-    assert "Kernel methods" in biggest["representative_excerpt"]
+    # Feature Map gana a Kernel: especificidad (mentions/span^2) > ubicuidad cruda.
+    # Ordenar por span descendente premiaba términos genéricos ubicuos sobre conceptos específicos repetidos.
+    assert biggest["top_entities"] == ["Feature Map", "Kernel"]
+    assert "Feature Map" in biggest["representative_excerpt"]
     assert biggest["representative_source"] == "doc_a.md"

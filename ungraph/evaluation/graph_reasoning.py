@@ -38,8 +38,7 @@ def shortest_path_between_entities(
     # Match case-insensitive: la extracción LLM normaliza nombres a Title Case
     # ("Kernel", "Feature Map") mientras que gold/llamadas externas suelen venir en
     # minúsculas ("kernel") -- un match exacto fallaría por casing, no porque falte
-    # el camino. Confirmado empíricamente (corpus_a, 2026-10-26): las 4
-    # entidades de gold existían en el grafo, solo con casing distinto.
+    # el camino.
     extra_filter = "AND ALL(r IN relationships(p) WHERE r.curation_state = 'Curated')" if only_curated else ""
     query = f"""
     MATCH p = shortestPath(

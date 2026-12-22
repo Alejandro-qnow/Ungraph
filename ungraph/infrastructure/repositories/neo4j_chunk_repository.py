@@ -16,6 +16,10 @@ from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.entities.fact import Fact
 from ungraph.domain.entities.relation import Relation
 from ungraph.domain.value_objects.graph_pattern import GraphPattern
+from ungraph.domain.value_objects.document_identity import (
+    META_GRAPH_PROPERTIES,
+    META_SABER_ID,
+)
 from ungraph.utils.neo4j_infer_reltype import (
     EXTRACTED_REL_FALLBACK,
     is_safe_interpolated_reltype,
@@ -53,6 +57,54 @@ def _chunk_lineage_params(chunk: Chunk) -> dict:
         'doi_norm': doi,
         'primary_parent_uid': primary,
     }
+
+
+def _chunk_scope_params(chunk: Chunk) -> dict:
+    """Saber y propiedades extra (``DocumentIdentity``) que el caso de uso dejó en metadata.
+
+    Solo devuelve claves presentes, para que ``extract_document_structure`` reciba los
+    mismos argumentos que en 0.1.6 cuando no hay identidad.
+    """
+    out: dict = {}
+    saber_id = chunk.metadata.get(META_SABER_ID)
+    if saber_id is not None:
+        out['saber_id'] = saber_id
+    props = chunk.metadata.get(META_GRAPH_PROPERTIES)
+    if props:
+        out['extra_properties'] = dict(props)
+    return out
+
+
+# Lista blanca de metadatos de celda (notebooks) que se escriben en Page y Chunk.
+CELL_PROPERTY_KEYS = (
+    "cell_index", "cell_type", "execution_count", "cell_language", "has_output",
+    "has_image_output", "has_error_output", "section", "section_level",
+)
+# Huellas/recuentos a nivel de notebook: solo en File.
+NOTEBOOK_FILE_PROPERTY_KEYS = (
+    "notebook_source_sha256", "notebook_outputs_sha256", "notebook_cell_count",
+)
+
+
+def _scalars(metadata: dict, keys) -> dict:
+    return {
+        k: metadata[k]
+        for k in keys
+        if metadata.get(k) is not None and isinstance(metadata[k], (str, int, float, bool))
+    }
+
+
+def _chunk_notebook_params(chunk: Chunk) -> dict:
+    """Propiedades por celda (Page+Chunk) y de notebook (File); vacío si no hay."""
+    md = chunk.metadata
+    out: dict = {}
+    cell = _scalars(md, CELL_PROPERTY_KEYS)
+    if cell:
+        out['chunk_properties'] = cell
+    nbf = _scalars(md, NOTEBOOK_FILE_PROPERTY_KEYS)
+    if nbf:
+        out['file_properties'] = nbf
+    return out
 
 
 class Neo4jChunkRepository(ChunkRepository):
@@ -113,6 +165,8 @@ class Neo4jChunkRepository(ChunkRepository):
                         embeddings = []
                     
                     lin = _chunk_lineage_params(chunk)
+                    lin.update(_chunk_scope_params(chunk))
+                    lin.update(_chunk_notebook_params(chunk))
                     session.execute_write(
                         extract_document_structure,
                         filename=filename,
@@ -394,7 +448,13 @@ class Neo4jChunkRepository(ChunkRepository):
             logger.info("Using existing save_batch() for FILE_PAGE_CHUNK pattern")
             self.save_batch(chunks)
             return
-        
+
+        if any(_chunk_scope_params(c) for c in chunks):
+            raise ValueError(
+                "Document identity (saber_id / properties) is only supported with the "
+                f"FILE_PAGE_CHUNK pattern, not {pattern.name!r}"
+            )
+
         # Para otros patrones, usar PatternService
         # PatternService maneja su propia sesión, así que solo necesitamos llamarlo
         pattern_service = Neo4jPatternService(database=self.database)

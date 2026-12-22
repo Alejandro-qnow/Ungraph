@@ -143,9 +143,8 @@ GRAPHRAG_ENTITY_COMMUNITY_PATTERN = GraphPattern(
 
 
 # --- Lexical Graph + Extracted Entities (SIN community) ---
-# Estado real actual de las 4 bases (corpusb/corpusa/all-corpora/
-# corpusc): Inference ya produce Chunk-MENTIONS->Entity, pero ninguna
-# base tiene todavía :Community (verificado con Cypher directo). Overlay
+# Inference produce Chunk-MENTIONS->Entity; :Community solo existe si se
+# corre la detección de comunidades después de la ingesta. Overlay
 # descriptivo, no ingestable -- subconjunto de GRAPHRAG_ENTITY_COMMUNITY_PATTERN
 # sin el nodo Community.
 LEXICAL_GRAPH_EXTRACTED_ENTITIES_PATTERN = GraphPattern(
@@ -201,11 +200,9 @@ TEXT_SEQUENCE_PATTERN = GraphPattern(
 
 
 # --- Domain Graph ---
-# Grafo de dominio real: el taxónomo `subtopic` curado a mano en
-# benchmarks/domains/<domain>/manifest.yaml (p. ej. 6 subtemas de
-# corpus_c) nunca se persistió en Neo4j -- solo vive en el YAML.
-# Se materializa vía scripts/enrich_domain_temporal_metadata.py sobre File
-# ya ingeridos (sin reingesta, sin LLM).
+# Grafo de dominio: una taxonomía de subtemas declarada por el usuario
+# (fuera del grafo) se materializa como overlay sobre File ya ingeridos
+# (sin reingesta, sin LLM; ver ungraph.evaluation.pattern_overlays).
 DOMAIN_GRAPH_PATTERN = GraphPattern(
     name="DOMAIN_GRAPH",
     description=(
@@ -275,16 +272,14 @@ SEMANTIC_MEMORY_GRAPH_PATTERN = GraphPattern(
 
 # Procedural: secciones estilo IEEE (I. INTRODUCTION, III. METHODS, ...)
 # detectadas en el markdown post-Docling vía section_detection_service.py.
-# Cobertura PARCIAL y documentada (~60-70% de corpus_c en el spot
-# check de esta sesión; algunos papers no usan numeración romana) -- no se
-# infla el resultado.
+# Cobertura PARCIAL: algunos papers no usan numeración romana.
 PROCEDURAL_MEMORY_GRAPH_PATTERN = GraphPattern(
     name="PROCEDURAL_MEMORY_GRAPH",
     description=(
         "Secuencia de secciones tipo paper (Introduction/Methods/Results/...) "
         "detectadas por regex sobre el markdown ya extraído. Cobertura "
-        "PARCIAL -- solo papers con numeración romana de sección (~60-70% "
-        "en el spot check de corpus_c); no todos los formatos la tienen."
+        "PARCIAL -- solo papers con numeración romana de sección; "
+        "no todos los formatos la tienen."
     ),
     node_definitions=[
         NodeDefinition(label="Chunk", required_properties={"chunk_id": str}, indexes=["chunk_id"]),
