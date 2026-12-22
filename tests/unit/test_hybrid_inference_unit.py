@@ -630,3 +630,156 @@ def test_queue_reviews_feed_the_factory(tmp_path, monkeypatch):
     assert svc.type_reliability.reviews("born in") == 2
     with pytest.raises(KeyError):
         queue.submit_review(RelationReview("nope", "a", "born in", "b", True))
+
+
+# -- coherencia con el propósito: trazabilidad y curación independiente ------------
+
+
+def test_reliability_never_curates_without_textual_verification():
+    from ungraph.infrastructure.services.hybrid_inference_service import TypeReliability
+
+    schema = RelationSchema("s", ("born in",))
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada", "London"])],
+        None,
+        schema,
+        type_reliability=TypeReliability.from_verdicts([("born in", True)] * 10),
+    )
+    chunk = Chunk(id="c1", page_content="Ada was born. London is big.", metadata={})
+    subs = parse_submitted_relations(
+        [
+            {
+                "head": "Ada",
+                "type": "born in",
+                "tail": "London",
+                "evidence": "Ada was born",
+            }
+        ]
+    )
+    [rel] = svc.relations_from_submission(chunk, svc.extract_entities(chunk), subs)
+    assert rel.curation_state == EXTRACTED  # London no está en la evidencia
+
+
+class _Support(_FixedEntities):
+    def extract_entities(self, chunk):
+        return [
+            Entity(
+                id=f"np-{n}",
+                name=n,
+                type="CONCEPT",
+                mentions=[chunk.id],
+                extraction_method="noun_phrase",
+            )
+            for n in self.names
+        ]
+
+
+def test_support_candidates_persist_only_when_used():
+    schema = RelationSchema("s", ("located in",))
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada"]), _Support(["old house", "garden"])],
+        CallableRelationExtractor(
+            lambda task, schema: parse_submitted_relations(
+                [
+                    {
+                        "head": "Ada",
+                        "type": "located in",
+                        "tail": "old house",
+                        "evidence": "Ada lived in the old house",
+                    }
+                ]
+            )
+        ),
+        schema,
+    )
+    chunk = Chunk(
+        id="c1", page_content="Ada lived in the old house near a garden.", metadata={}
+    )
+    ents = svc.extract_entities(chunk)
+    assert len(svc.extract_relations(chunk, ents)) == 1
+    names = sorted(f.object for f in svc.infer_facts(chunk, entities=ents))
+    assert names == ["Ada", "old house"]  # "garden" no entra en el grafo
+    facts = svc.mention_facts_for(svc.build_task(chunk, ents), [])
+    assert facts == []
+
+
+def test_apply_deferred_saves_endpoints_before_relations(tmp_path):
+    from ungraph.application.use_cases.apply_deferred_relations import (
+        ApplyDeferredRelationsUseCase,
+    )
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    schema = RelationSchema("s", ("located in",))
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada"]), _Support(["old house"])],
+        DeferredRelationExtractor(queue),
+        schema,
+    )
+    chunk = Chunk(id="c1", page_content="Ada lived in the old house.", metadata={})
+    ents = svc.extract_entities(chunk)
+    svc.extract_relations(chunk, ents)
+    assert [f.object for f in svc.infer_facts(chunk, entities=ents)] == ["Ada"]
+    [task] = queue.list_pending()
+    queue.submit(
+        RelationSubmission(
+            task.task_id,
+            parse_submitted_relations(
+                [
+                    {
+                        "head": "Ada",
+                        "type": "located in",
+                        "tail": "old house",
+                        "evidence": "Ada lived in the old house",
+                    }
+                ]
+            ),
+        )
+    )
+    calls = []
+
+    class Repo:
+        def save_facts(self, facts):
+            calls.append(("facts", sorted(f.object for f in facts)))
+
+        def save_relations(self, rels):
+            calls.append(("relations", len(rels)))
+
+    ApplyDeferredRelationsUseCase(svc, queue, Repo()).execute()
+    assert calls == [("facts", ["Ada", "old house"]), ("relations", 1)]
+
+
+def test_mention_fact_ids_are_deterministic():
+    from ungraph.infrastructure.services.hybrid_inference_service import mention_fact
+
+    a = mention_fact("c1", "The Old House", "CONCEPT", None)
+    b = mention_fact("c1", "old house", "CONCEPT", 0.3)
+    assert a.id == b.id and a.id != mention_fact("c2", "old house", None, None).id
+
+
+def test_self_reviews_do_not_feed_reliability(tmp_path):
+    from ungraph.application.dependencies import _type_reliability_from_queue
+    from ungraph.infrastructure.services.relation_task_queue import RelationReview
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    schema = RelationSchema("s", ("born in",))
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada", "London"])], DeferredRelationExtractor(queue), schema
+    )
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    svc.extract_relations(chunk, svc.extract_entities(chunk))
+    [task] = queue.list_pending()
+    queue.submit(RelationSubmission(task.task_id, [], agent="extractor"))
+    queue.submit_review(
+        RelationReview(
+            task.task_id, "Ada", "born in", "London", True, reviewer="extractor"
+        )
+    )
+    assert _type_reliability_from_queue(queue) is None
+    queue.submit_review(
+        RelationReview(
+            task.task_id, "Ada", "born in", "London", True, reviewer="critic"
+        )
+    )
+    assert _type_reliability_from_queue(queue).reviews("born in") == 1

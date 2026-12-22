@@ -344,9 +344,16 @@ def _type_reliability_from_queue(queue: Any):
     from ungraph.infrastructure.services.hybrid_inference_service import TypeReliability
 
     reviews = queue.list_reviews() if hasattr(queue, "list_reviews") else []
-    if not reviews:
+    # quien extrajo una relación no puede revisarla: su veredicto no es independiente
+    independent = []
+    for r in reviews:
+        sub = queue.get_submission(r.task_id) if r.reviewer else None
+        if sub is not None and getattr(sub, "agent", None) == r.reviewer:
+            continue
+        independent.append(r)
+    if not independent:
         return None
-    return TypeReliability.from_verdicts((r.type, r.correct) for r in reviews)
+    return TypeReliability.from_verdicts((r.type, r.correct) for r in independent)
 
 
 def _hybrid_reliability_kwargs(settings: Settings, reliability: Any) -> dict:
