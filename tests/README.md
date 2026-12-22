@@ -1,15 +1,17 @@
 # Tests para Ungraph
 
-Los archivos en la raíz de `tests/` que aún importan el layout antiguo (`src/` + `domain.*`)
-están listados en `conftest.py` (`collect_ignore`) y **no se recolectan** hasta migrarlos a `ungraph.*`.
+Todo lo que pytest recolecta importa el paquete `ungraph`. Las copias que apuntaban
+a `src/` + `domain.*` no se ejecutaban (`collect_ignore`) y se eliminaron. El contrato
+de patrones de grafo y las guardas de Cypher viven en `tests/unit/`.
 
 ## Estructura de Tests
 
 ```
 tests/
-├── conftest.py                    # Fixtures Neo4j + collect_ignore (legacy)
+├── conftest.py                    # Fixtures Neo4j
 ├── fixtures/                      # Datos mínimos (p. ej. topology_alpha.md)
-├── integration/                   # Integración adicional (topología)
+├── integration/                   # Integración (topología, NER, tabular)
+├── unit/                          # Sin Neo4j: contratos, guardas, evaluación
 ├── test_installation.py           # Smoke de empaquetado
 ├── test_knowledge_mining_unit.py  # Minado sin Neo4j (mocks)
 ├── test_entity_graph_integration.py  # Fusión :Entity (Neo4j)
@@ -51,8 +53,7 @@ pytest tests/ -v -m "not integration and not e2e"
 
 ### Solo tests unitarios específicos:
 ```bash
-pytest tests/test_unit_complete.py -v
-pytest tests/test_graph_patterns.py -v
+pytest tests/unit/test_graph_pattern_contract_unit.py tests/unit/test_graphrag_search_guards_unit.py -v
 ```
 
 ### Tests de integración (requieren Neo4j):

@@ -2,10 +2,6 @@
 Fixtures compartidas: Neo4j para integration / e2e.
 
 Las pruebas unitarias no dependen de este módulo.
-
-Los ``test_*.py`` en la raíz de ``tests/`` que aún importan ``domain.*`` / ``src.*``
-no están migrados al paquete ``ungraph``; quedan fuera de la recolección
-hasta portarlos (lista ``collect_ignore`` en este archivo).
 """
 
 from __future__ import annotations
@@ -15,28 +11,6 @@ from neo4j import GraphDatabase
 
 from ungraph.core.configuration import get_settings, reset_configuration
 from ungraph.infrastructure.services.neo4j_index_service import Neo4jIndexService
-
-# Tests en la raíz aún no migrados de ``src/`` + ``domain.*`` al paquete ``ungraph``.
-collect_ignore = [
-    "test_advanced_search_integration.py",
-    "test_advanced_search_patterns.py",
-    "test_chunking_service_smart.py",
-    "test_domain_entities.py",
-    "test_eti_pipeline_e2e.py",
-    "test_graph_patterns.py",
-    "test_graphrag_search_patterns.py",
-    "test_inference_service.py",
-    "test_infrastructure_services.py",
-    "test_integration_real.py",
-    "test_llm_inference_integration.py",
-    "test_llm_inference_service.py",
-    "test_pattern_service.py",
-    "test_phase2_integration.py",
-    "test_phase3_integration.py",
-    "test_predefined_patterns.py",
-    "test_unit_complete.py",
-    "test_use_case_integration.py",
-]
 
 
 @pytest.fixture
