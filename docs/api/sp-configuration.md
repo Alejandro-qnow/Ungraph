@@ -120,7 +120,9 @@ cuentan para decidir si un chunk se escala (hacen falta dos entidades con nombre
 Para armar el prompt de quien resuelve las tareas, `task.compact_candidates()` da las
 candidatas como `"nombre (TIPO)"` (o solo `"nombre"` si son de apoyo): ocupa alrededor de
 la mitad que mandar cada candidata como objeto, y las candidatas suelen pesar más que el
-propio texto del chunk.
+propio texto del chunk. Mandarlas es opcional: si quien resuelve solo recibe el texto, la
+verificación compara igual sus nombres con las candidatas; los que coinciden y aparecen
+en la evidencia pueden quedar `Curated` y el resto queda `Extracted`, para revisión.
 
 La ingesta deja una tarea por chunk con al menos dos entidades. Cuando llegan las
 respuestas, se aplican al grafo:
