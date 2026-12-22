@@ -9,6 +9,12 @@ import pytest
 from ungraph.application.use_cases.knowledge_mining import KnowledgeMiningUseCase
 from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.entities.fact import Fact
+from ungraph.domain.entities.relation import Relation
+from ungraph.domain.value_objects.curation_state import (
+    CURATION_STATE_CURATED,
+    CURATION_STATE_INVALID,
+)
+from ungraph.evaluation.cognitive_eval import VerificationOutcome
 
 pytestmark = pytest.mark.unit
 
@@ -109,6 +115,125 @@ def test_knowledge_mining_skips_empty_text_chunks() -> None:
     inference.extract_entities.assert_called_once()
     inference.extract_relations.assert_called_once()
     inference.infer_facts.assert_called_once()
+
+
+def test_knowledge_mining_applies_verifier_to_relations() -> None:
+    """Con verifier wired: cada Relation pasa por critique y su curation_state
+    queda Curated/Invalid antes de save_relations (harness propose->critique->verify).
+    """
+    repo = MagicMock()
+    repo.list_chunk_ids_without_derived_facts.return_value = ["c1"]
+    repo.find_by_id.return_value = _chunk(
+        "c1", "alpha works with beta. gamma is unrelated."
+    )
+
+    rel_accept = Relation(
+        id="r1",
+        source_entity_id="e1",
+        target_entity_id="e2",
+        relation_type="WORKS_WITH",
+        confidence=0.8,
+        provenance_ref="c1",
+        source_entity_name="alpha",
+        target_entity_name="beta",
+    )
+    rel_reject = Relation(
+        id="r2",
+        source_entity_id="e3",
+        target_entity_id="e4",
+        relation_type="WORKS_WITH",
+        confidence=0.8,
+        provenance_ref="c1",
+        source_entity_name="zzz_not_in_text",
+        target_entity_name="yyy_not_in_text",
+    )
+    inference = MagicMock()
+    inference.extract_entities.return_value = []
+    inference.extract_relations.return_value = [rel_accept, rel_reject]
+    inference.infer_facts.return_value = []
+
+    def fake_verifier(candidate, evidence):
+        accepted = evidence.cooccur(candidate.subject, candidate.object)
+        decision = CURATION_STATE_CURATED if accepted else CURATION_STATE_INVALID
+        return VerificationOutcome(
+            candidate=candidate,
+            decision=decision,
+            score=1.0 if accepted else 0.0,
+            rationale="test",
+        )
+
+    uc = KnowledgeMiningUseCase(repo, inference, verifier=fake_verifier)
+    res = uc.execute(use_tqdm=False)
+
+    assert rel_accept.curation_state == CURATION_STATE_CURATED
+    assert rel_reject.curation_state == CURATION_STATE_INVALID
+    assert res.relations_curated == 1
+    assert res.relations_invalid == 1
+    repo.save_relations.assert_called_once_with([rel_accept, rel_reject])
+
+
+def test_knowledge_mining_skips_critique_for_structural_co_occurs_with() -> None:
+    """CO_OCCURS_WITH (ner/pattern) no es una afirmacion verificable -- se salta el
+    critique y queda en 'Extracted', aunque haya verifier wired (hallazgo de la
+    validacion real contra kg_survey.md: 100% de rechazo por error de categoria)."""
+    repo = MagicMock()
+    repo.list_chunk_ids_without_derived_facts.return_value = ["c1"]
+    repo.find_by_id.return_value = _chunk("c1", "alpha and beta appear together")
+
+    rel = Relation(
+        id="r1",
+        source_entity_id="e1",
+        target_entity_id="e2",
+        relation_type="CO_OCCURS_WITH",
+        confidence=0.7,
+        provenance_ref="c1",
+        source_entity_name="alpha",
+        target_entity_name="beta",
+    )
+    inference = MagicMock()
+    inference.extract_entities.return_value = []
+    inference.extract_relations.return_value = [rel]
+    inference.infer_facts.return_value = []
+
+    verifier_called = MagicMock(
+        side_effect=AssertionError("no debe criticarse CO_OCCURS_WITH")
+    )
+    uc = KnowledgeMiningUseCase(repo, inference, verifier=verifier_called)
+    res = uc.execute(use_tqdm=False)
+
+    verifier_called.assert_not_called()
+    assert rel.curation_state == "Extracted"
+    assert res.relations_curated == 0
+    assert res.relations_invalid == 0
+
+
+def test_knowledge_mining_without_verifier_leaves_curation_state_untouched() -> None:
+    """Sin verifier (default None): comportamiento sin cambios, curation_state queda Extracted."""
+    repo = MagicMock()
+    repo.list_chunk_ids_without_derived_facts.return_value = ["c1"]
+    repo.find_by_id.return_value = _chunk("c1", "alpha works with beta")
+
+    rel = Relation(
+        id="r1",
+        source_entity_id="e1",
+        target_entity_id="e2",
+        relation_type="WORKS_WITH",
+        confidence=0.8,
+        provenance_ref="c1",
+        source_entity_name="alpha",
+        target_entity_name="beta",
+    )
+    inference = MagicMock()
+    inference.extract_entities.return_value = []
+    inference.extract_relations.return_value = [rel]
+    inference.infer_facts.return_value = []
+
+    uc = KnowledgeMiningUseCase(repo, inference)
+    res = uc.execute(use_tqdm=False)
+
+    assert rel.curation_state == "Extracted"
+    assert res.relations_curated == 0
+    assert res.relations_invalid == 0
 
 
 def test_create_knowledge_mining_raises_when_inference_unavailable(mocker) -> None:

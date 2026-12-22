@@ -13,11 +13,17 @@ pytestmark = pytest.mark.unit
 
 def test_sparql_resolver_builds_profile(mocker) -> None:
     bindings_nodes = [
-        {"label": {"type": "literal", "value": "Person"}, "uri": {"type": "uri", "value": "http://ex/Person"}},
+        {
+            "label": {"type": "literal", "value": "Person"},
+            "uri": {"type": "uri", "value": "http://ex/Person"},
+        },
         {"label": {"type": "literal", "value": "Person"}},  # duplicate label ignored
     ]
     bindings_rels = [
-        {"label": {"type": "literal", "value": "KNOWS"}, "uri": {"type": "uri", "value": "http://ex/knows"}},
+        {
+            "label": {"type": "literal", "value": "KNOWS"},
+            "uri": {"type": "uri", "value": "http://ex/knows"},
+        },
     ]
     mock_sel = mocker.patch(
         "ungraph.infrastructure.services.sparql_ontology_resolver.sparql_select_bindings",

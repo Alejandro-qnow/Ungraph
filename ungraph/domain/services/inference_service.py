@@ -34,13 +34,17 @@ class InferenceService(ABC):
     
     Un servicio de inferencia extrae entidades, relaciones y facts estructurados
     desde chunks de texto. Las implementaciones pueden usar diferentes técnicas:
-    - NER (Named Entity Recognition) con spaCy, transformers, etc.
-    - LLMs (OpenAI, Claude, Gemini) para extracción más flexible
-    - Híbridas (NER + LLM) para mejor precisión
-    
+    - NER (Named Entity Recognition) con spaCy -- tipos fijos, determinista, sin red.
+    - NER zero-shot con GLiNER -- tipos arbitrarios vía labels, sin red, intermedio
+      entre NER fijo y LLM (ver ``gliner_inference_service.py``).
+    - LLMs (OpenAI, Claude, Gemini) para extracción más flexible y relaciones
+      semánticas tipadas; mayor coste/latencia, no determinista.
+    - Híbridas (NER + LLM) para mejor precisión (planeado, ``inference_mode=hybrid``).
+
     La implementación de referencia para v0.1.0 es SpacyInferenceService,
-    que usa spaCy para NER básico. Implementaciones LLM pueden añadirse
-    siguiendo el mismo patrón.
+    que usa spaCy para NER básico. ``GlinerInferenceService`` y
+    ``LLMInferenceService`` siguen el mismo patrón para familias comparables
+    bajo las mismas Y (gates H_I / family-wave).
     
     Referencias:
     - Neo4j LLM Graph Builder: https://neo4j.com/labs/genai-ecosystem/llm-graph-builder/

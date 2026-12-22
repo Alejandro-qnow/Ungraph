@@ -10,7 +10,9 @@ from ungraph.evaluation.domain_pipeline import run_architecture_offline
 
 pytestmark = pytest.mark.unit
 
-DOMAIN = Path(__file__).resolve().parents[2] / "benchmarks" / "domains" / "knowledge_graphs"
+DOMAIN = (
+    Path(__file__).resolve().parents[2] / "benchmarks" / "domains" / "knowledge_graphs"
+)
 
 
 @pytest.mark.skipif(not (DOMAIN / "gold.json").exists(), reason="domain gold missing")

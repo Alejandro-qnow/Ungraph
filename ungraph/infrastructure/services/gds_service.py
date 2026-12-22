@@ -112,25 +112,39 @@ class GDSService:
                     """
                 
                 result = session.run(query)
-                
-                # 3. Escribir community_id de vuelta a los nodos
-                write_query = f"""
-                CALL gds.{algorithm}.write('{graph_name}', {{
-                    writeProperty: '{write_property}'
-                }})
-                YIELD communityCount, ranIterations, didConverge
-                RETURN communityCount, ranIterations, didConverge
-                """
-                
+
+                # 3. Escribir community_id de vuelta a los nodos.
+                # gds.louvain.write (GDS 2.24) no produce `ranIterations`/
+                # `didConverge` -- solo `ranLevels`/`communityCount`.
+                # gds.leiden.write sí produce `didConverge`, pero tampoco
+                # `ranIterations` (es `ranLevels`). Verificado con
+                # `SHOW PROCEDURES YIELD name, signature`.
+                if algorithm == "louvain":
+                    write_query = f"""
+                    CALL gds.louvain.write('{graph_name}', {{
+                        writeProperty: '{write_property}'
+                    }})
+                    YIELD communityCount, ranLevels
+                    RETURN communityCount, ranLevels, null AS didConverge
+                    """
+                else:  # leiden
+                    write_query = f"""
+                    CALL gds.leiden.write('{graph_name}', {{
+                        writeProperty: '{write_property}'
+                    }})
+                    YIELD communityCount, ranLevels, didConverge
+                    RETURN communityCount, ranLevels, didConverge
+                    """
+
                 write_result = session.run(write_query)
                 stats = write_result.single()
-                
+
                 logger.info(f"Detected {stats['communityCount']} communities using {algorithm}")
-                
+
                 return {
                     "algorithm": algorithm,
                     "community_count": stats["communityCount"],
-                    "iterations": stats["ranIterations"],
+                    "iterations": stats["ranLevels"],
                     "converged": stats["didConverge"],
                     "write_property": write_property
                 }
@@ -174,6 +188,106 @@ class GDSService:
             f"{stats['nodeCount']} nodes, {stats['relationshipCount']} relationships"
         )
     
+    def generate_community_summaries(
+        self,
+        llm: Any,
+        community_property: str = "community_id",
+        min_community_size: int = 5,
+        max_chunks_per_summary: int = 20,
+        max_chars_per_chunk: int = 300,
+    ) -> Dict[str, Any]:
+        """
+        Precomputa un resumen por comunidad usando un LLM y lo persiste como
+        nodo ``:Community`` -- paso de preparación (indexación), no de retrieval.
+
+        Completa el patrón "Global Community Summary Retriever" de graphrag.com:
+        requiere que ``detect_communities()`` ya haya escrito
+        ``community_property`` en los nodos ``Chunk``. Sin este paso, el
+        retriever solo puede concatenar texto crudo (ver
+        ``AdvancedSearchPatterns.community_summary_retriever_gds``, que queda
+        como fallback sin LLM).
+
+        Cuándo usar: una vez por corpus (o tras cambios estructurales grandes),
+        no por query -- el coste de LLM se paga en indexación, no en cada
+        búsqueda. Para retrieval en caliente usar
+        ``AdvancedSearchPatterns.global_community_summary_retriever``.
+
+        Args:
+            llm: Cliente LLM con método ``.invoke(str) -> message.content``
+                (p. ej. ``ChatOpenAI``). Inyectado, no instanciado aquí
+                (mismo principio que ``LLMInferenceService``).
+            community_property: Propiedad escrita por ``detect_communities()``.
+            min_community_size: Comunidades más pequeñas no se resumen.
+            max_chunks_per_summary: Tope de chunks incluidos en el prompt
+                (evita prompts desbordados en comunidades grandes).
+            max_chars_per_chunk: Tope de caracteres por chunk en el prompt.
+
+        Returns:
+            Dict con conteo de comunidades resumidas y omitidas.
+
+        Raises:
+            RuntimeError: Si GDS no está disponible.
+        """
+        if not self._check_gds_available():
+            raise RuntimeError(
+                "GDS is not available. Install with: pip install ungraph[gds] "
+                "and ensure Neo4j GDS plugin is installed."
+            )
+
+        driver = self._get_driver()
+        summarized = 0
+        skipped_small = 0
+
+        with driver.session(database=self.database) as session:
+            communities = session.run(
+                f"""
+                MATCH (c:Chunk)
+                WHERE c.{community_property} IS NOT NULL
+                WITH c.{community_property} AS community_id, collect(c) AS chunks
+                WHERE size(chunks) >= $min_size
+                RETURN community_id, chunks
+                """,
+                min_size=min_community_size,
+            ).data()
+
+            for row in communities:
+                community_id = row["community_id"]
+                chunks = row["chunks"][:max_chunks_per_summary]
+                texts = [
+                    (chunk.get("page_content") or "")[:max_chars_per_chunk]
+                    for chunk in chunks
+                ]
+                joined = "\n---\n".join(t for t in texts if t)
+
+                prompt = (
+                    "Resume en 3-5 frases el tema común de los siguientes "
+                    "fragmentos de texto, que pertenecen a la misma comunidad "
+                    "detectada en un grafo de conocimiento:\n\n"
+                    f"{joined}\n\nResumen:"
+                )
+                response = llm.invoke(prompt)
+                summary_text = getattr(response, "content", str(response)).strip()
+
+                session.run(
+                    """
+                    MERGE (community:Community {community_id: $community_id})
+                    SET community.summary = $summary,
+                        community.size = $size,
+                        community.generated_at = datetime()
+                    WITH community
+                    MATCH (c:Chunk {community_id: $community_id})
+                    MERGE (c)-[:IN_COMMUNITY]->(community)
+                    """,
+                    community_id=community_id,
+                    summary=summary_text,
+                    size=len(row["chunks"]),
+                )
+                summarized += 1
+
+        logger.info(f"Generated {summarized} community summaries via LLM")
+
+        return {"communities_summarized": summarized, "min_community_size": min_community_size}
+
     def close(self) -> None:
         """Cierra la conexión a Neo4j."""
         if self._driver:

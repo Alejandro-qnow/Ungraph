@@ -28,3 +28,6 @@ class DuplicateCheckResult:
     should_skip_ingest: bool
     reason: str
     source_sha256: str | None = None
+    #: True cuando el mismo documento lógico ya existe en el saber con otro contenido:
+    #: se ingiere la versión nueva y después se poda la anterior.
+    replaces_previous_version: bool = False

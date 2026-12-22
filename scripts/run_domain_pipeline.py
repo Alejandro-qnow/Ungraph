@@ -831,6 +831,220 @@ def cmd_chunk_wave(args: argparse.Namespace) -> int:
     return 0 if verdict.get("pass") else 5
 
 
+def _lexical_topk(query: str, chunks: List[str], k: int) -> List[str]:
+    """Retrieval léxico offline: rankea chunks por solapamiento de tokens de la query."""
+    import re as _re
+
+    q_tokens = set(_re.findall(r"[a-z0-9]{3,}", (query or "").lower()))
+    scored = []
+    for i, c in enumerate(chunks):
+        cl = (c or "").lower()
+        score = sum(1 for t in q_tokens if t in cl)
+        scored.append((score, i, c))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [c for _s, _i, c in scored[: max(1, k)]]
+
+
+def _mean(vals: List[Optional[float]]) -> Optional[float]:
+    clean = [v for v in vals if v is not None]
+    return round(sum(clean) / len(clean), 4) if clean else None
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    """
+    E1 — calibración de probes anclados (H4): blancos W0/W1/W3 + gate AC(ET)@k < 0.9.
+
+    Offline (retrieval léxico top-k sobre chunks; sin Neo4j). El containment sobre
+    corpus completo satura por construcción (answers = spans del texto); la señal
+    discriminante es AC con top-k. Escribe
+    ``reports/research/multicorpus/probe_calibration.json``.
+    """
+    from collections import Counter
+
+    from ungraph.evaluation.domain_pipeline import (
+        _entity_metrics,
+        _simple_chunk,
+        load_domain_bundle,
+    )
+    from ungraph.evaluation.probe_qa_eval import answer_contained
+
+    domain_dir = _domain_dir(args.domain)
+    reports = _reports_dir(args.domain)
+    manifest, _doe, _gold_default, corpus_default = load_domain_bundle(domain_dir)
+
+    gold_arg = args.gold or "gold/gold_pack_seed_e1.json"
+    gold_path = Path(gold_arg)
+    if not gold_path.is_absolute():
+        gold_path = domain_dir / gold_arg
+    if not gold_path.exists():
+        print(f"ERROR: gold not found: {gold_path}", file=sys.stderr)
+        return 2
+    gold = json.loads(gold_path.read_text(encoding="utf-8"))
+
+    # corpus desde source_docs del pack (fallback manifest/kg_survey)
+    src = dict(gold.get("source_docs") or {})
+    corpus_paths = [domain_dir / rel for rel in src.values() if (domain_dir / rel).exists()]
+    if not corpus_paths:
+        seed = domain_dir / "corpus" / "kg_survey.md"
+        corpus_paths = [seed] if seed.exists() else list(corpus_default)
+    if not corpus_paths:
+        print("ERROR: no corpus resolved from gold/manifest", file=sys.stderr)
+        return 2
+    corpus = "\n\n".join(p.read_text(encoding="utf-8") for p in corpus_paths)
+
+    eval_probes = [p for p in (gold.get("graphrag_probe_queries") or []) if isinstance(p, dict)]
+    blank_d0 = [p for p in (gold.get("blank_d0_probes") or []) if isinstance(p, dict)]
+
+    defaults = dict(manifest.get("defaults") or {})
+    chunk_size = int(args.chunk_size or defaults.get("chunk_size") or 1000)
+    overlap = int(defaults.get("chunk_overlap") or 200)
+    top_k = int(args.top_k or defaults.get("top_k") or 5)
+    chunks = _simple_chunk(corpus, strategy="recursive", chunk_size=chunk_size, overlap=overlap)
+
+    def _ac(probes: List[dict], k: int):
+        per = []
+        for p in probes:
+            ctx = _lexical_topk(str(p.get("query") or ""), chunks, k)
+            ok = answer_contained(str(p.get("answer") or ""), ctx)
+            per.append(
+                {"id": p.get("id"), "difficulty": p.get("difficulty"), "correct": bool(ok)}
+            )
+        ac = _mean([1.0 if x["correct"] else 0.0 for x in per]) if per else None
+        return ac, per
+
+    # --- AC(ET) eval: top-k, top-1, y baseline corpus completo ---
+    ac_topk, per_topk = _ac(eval_probes, top_k)
+    ac_top1, _ = _ac(eval_probes, 1)
+    ac_full = _mean(
+        [
+            1.0 if answer_contained(str(p.get("answer") or ""), [corpus]) else 0.0
+            for p in eval_probes
+        ]
+    )
+    # AC por dificultad (top-k)
+    by_diff: Dict[str, List[float]] = {}
+    for x in per_topk:
+        by_diff.setdefault(str(x.get("difficulty") or "?"), []).append(
+            1.0 if x["correct"] else 0.0
+        )
+    ac_by_difficulty = {d: _mean(v) for d, v in sorted(by_diff.items())}
+
+    # --- W0: entity_recall none (≈0) vs ner (instrumento no filtra) ---
+    er_none = float(_entity_metrics(gold, corpus, "none").get("entity_recall") or 0.0)
+    et = _entity_metrics(gold, corpus, "ner")
+    er_ner = float(et.get("entity_recall") or 0.0)
+    rel_ner = float(et.get("relation_pair_recall") or 0.0)
+
+    # --- W1: D0 blancos (documenta saturación; se espera ≈1.0) ---
+    ac_w1, _ = _ac(blank_d0, top_k)
+
+    # --- W3: shuffle (respuesta i contra contexto del probe i+1) → debe caer ---
+    ac_w3 = None
+    if len(eval_probes) >= 2:
+        ctxs = [_lexical_topk(str(p.get("query") or ""), chunks, top_k) for p in eval_probes]
+        n = len(eval_probes)
+        ac_w3 = _mean(
+            [
+                1.0
+                if answer_contained(str(eval_probes[i].get("answer") or ""), ctxs[(i + 1) % n])
+                else 0.0
+                for i in range(n)
+            ]
+        )
+
+    # --- mezcla de dificultad del set eval ---
+    mix = Counter(str(p.get("difficulty") or "?") for p in eval_probes)
+    n_eval = len(eval_probes)
+    d0_share = round(mix.get("D0", 0) / n_eval, 4) if n_eval else 0.0
+    d2plus = (
+        round(sum(v for kk, v in mix.items() if kk in ("D2", "D3", "D4", "D5")) / n_eval, 4)
+        if n_eval
+        else 0.0
+    )
+
+    # --- diagnóstico de selectividad: top_k >= n_chunks ⇒ retrieval = corpus completo ---
+    retrieval_degenerate = top_k >= len(chunks)
+    w0_evaluable = bool(gold.get("entities"))  # sin lista de entidades el blanco W0 es vacuo
+
+    # --- gate H4 (blancos deben COMPORTARSE, no solo estar presentes) ---
+    gate_ac = ac_topk is not None and ac_topk < 0.9
+    gate_d0 = d0_share <= 0.10
+    gate_d2 = d2plus >= 0.30
+    # W0: instrumento no filtra (none≈0) y ET recupera de verdad (ner > none).
+    gate_w0 = w0_evaluable and er_none <= 0.05 and er_ner > er_none + 0.05
+    # W3: al barajar el contexto, AC debe CAER de forma apreciable (margen 0.1); si no, hay fuga.
+    gate_w3 = (
+        ac_w3 is not None and ac_topk is not None and ac_topk > 0 and ac_w3 <= ac_topk - 0.1
+    )
+    # No declarar calibración válida si el retrieval no fue selectivo (top_k>=n_chunks):
+    # en ese régimen AC≈containment de corpus y W3 no puede caer (blanco inválido).
+    passed = bool(
+        gate_ac and gate_d0 and gate_d2 and gate_w0 and gate_w3 and not retrieval_degenerate
+    )
+
+    payload = {
+        "hypothesis": "H4_probe_calibration",
+        "mode": "offline_lexical",
+        "gold": str(gold_path.relative_to(domain_dir)),
+        "corpus": [str(p.relative_to(domain_dir)) for p in corpus_paths],
+        "git_sha": _git_sha(),
+        "chunking": {"strategy": "recursive", "chunk_size": chunk_size, "chunk_overlap": overlap, "n_chunks": len(chunks)},
+        "top_k": top_k,
+        "retrieval_degenerate": retrieval_degenerate,
+        "set": {
+            "n_eval": n_eval,
+            "n_blank_d0": len(blank_d0),
+            "difficulty_mix": dict(mix),
+            "d0_share_eval": d0_share,
+            "d2plus_share_eval": d2plus,
+        },
+        "transform": {
+            "entity_recall_none": round(er_none, 4),
+            "entity_recall_ner": round(er_ner, 4),
+            "relation_pair_recall_ner": round(rel_ner, 4),
+        },
+        "answer_correctness": {
+            "ac_full_corpus": ac_full,
+            "ac_topk": ac_topk,
+            "ac_top1": ac_top1,
+            "ac_by_difficulty_topk": ac_by_difficulty,
+            "per_probe_topk": per_topk,
+        },
+        "blanks": {
+            "W0_entity_recall_none": round(er_none, 4),
+            "W1_d0_ac_topk": ac_w1,
+            "W3_shuffle_ac_topk": ac_w3,
+        },
+        "gate": {
+            "ac_topk_lt_0_9": gate_ac,
+            "d0_share_le_0_10": gate_d0,
+            "d2plus_ge_0_30": gate_d2,
+            "W0_none_low_and_ner_recovers": gate_w0,
+            "W0_evaluable": w0_evaluable,
+            "W3_shuffle_drops_ge_0_1": gate_w3,
+            "retrieval_degenerate": retrieval_degenerate,
+            "pass": passed,
+            "note": (
+                "PASS: probes discriminan (AC top-k < 0.9) con mezcla D valida y blancos que se comportan (W0 recupera, W3 cae) -> apto para DoE B"
+                if passed
+                else (
+                    "INVALID: retrieval degenerado (top_k>=n_chunks); corpus/doc demasiado pequeno para calibrar por retrieval -> usar pack multi-doc, chunks mas finos u online Neo4j"
+                    if retrieval_degenerate
+                    else "FAIL: blancos no se comportan (W0 no evaluable/no recupera o W3 no cae) y/o AC saturado -> endurecer probes/corpus antes de DoE B"
+                )
+            ),
+        },
+    }
+
+    out_dir = reports / "research" / "multicorpus"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tag = str(gold.get("pack_id") or gold_path.stem)
+    out_path = out_dir / f"probe_calibration_{tag}.json"
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({"ok": True, "path": str(out_path), "gate": payload["gate"], "answer_correctness": payload["answer_correctness"]}, ensure_ascii=True, indent=2))
+    return 0 if passed else 5
+
+
 def cmd_analyze(args: argparse.Namespace) -> int:
     from ungraph.evaluation.doe_bridge import analyze_results, load_design_artifacts
     from ungraph.evaluation.domain_pipeline import load_domain_bundle
@@ -953,9 +1167,27 @@ def build_parser() -> argparse.ArgumentParser:
             "reload-capa0",
             "family-wave",
             "chunk-wave",
+            "calibrate",
         ],
         default="run",
         help="DoE stage to execute",
+    )
+    p.add_argument(
+        "--gold",
+        default=None,
+        help="calibrate (E1): gold pack path (default gold/gold_pack_seed_e1.json)",
+    )
+    p.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="calibrate (E1): retrieval top-k (default manifest defaults.top_k)",
+    )
+    p.add_argument(
+        "--chunk-size",
+        type=int,
+        default=None,
+        help="calibrate (E1): chunk_size (default manifest defaults.chunk_size)",
     )
     p.add_argument("--mode", choices=["offline", "online"], default="offline")
     p.add_argument("--budget", type=int, default=None)
@@ -1042,6 +1274,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "reload-capa0": cmd_reload_capa0,
         "family-wave": cmd_family_wave,
         "chunk-wave": cmd_chunk_wave,
+        "calibrate": cmd_calibrate,
     }
     return dispatch[args.design](args)
 

@@ -29,9 +29,21 @@ _TEXT = (
 _GOLD = {
     "entities": ["Alice Chen", "Acme Robotics", "Mountain View", "Google"],
     "relation_pairs": [
-        {"subject": "Alice Chen", "object": "Acme Robotics", "predicate_hint": "WORKS_FOR"},
-        {"subject": "Acme Robotics", "object": "Mountain View", "predicate_hint": "LOCATED_IN"},
-        {"subject": "Alice Chen", "object": "Google", "predicate_hint": "PREVIOUS_EMPLOYMENT"},
+        {
+            "subject": "Alice Chen",
+            "object": "Acme Robotics",
+            "predicate_hint": "WORKS_FOR",
+        },
+        {
+            "subject": "Acme Robotics",
+            "object": "Mountain View",
+            "predicate_hint": "LOCATED_IN",
+        },
+        {
+            "subject": "Alice Chen",
+            "object": "Google",
+            "predicate_hint": "PREVIOUS_EMPLOYMENT",
+        },
     ],
 }
 _ONTO = OntologyProfile(
@@ -42,7 +54,9 @@ _ONTO = OntologyProfile(
 
 
 def _task() -> EvalTask:
-    return EvalTask(corpus_text=_TEXT, candidates=make_candidates(_GOLD), ontology=_ONTO)
+    return EvalTask(
+        corpus_text=_TEXT, candidates=make_candidates(_GOLD), ontology=_ONTO
+    )
 
 
 def test_run_trial_returns_factors_and_responses():

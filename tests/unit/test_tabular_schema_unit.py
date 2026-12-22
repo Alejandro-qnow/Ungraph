@@ -29,7 +29,10 @@ def test_document_type_detects_tabular():
     "raw,expected",
     [
         ("order id", "OrderId"),
-        ("país", "PaS"),  # la 'í' no-ASCII separa tokens (determinista; el usuario puede editar)
+        (
+            "país",
+            "PaS",
+        ),  # la 'í' no-ASCII separa tokens (determinista; el usuario puede editar)
         ("123col", "N123col"),
         ("customer_id", "CustomerId"),
     ],
@@ -68,12 +71,16 @@ def test_to_graph_pattern_structure():
             ColumnMapping(column="order_id", role=ColumnRole.NODE_KEY),
             ColumnMapping(column="amount", role=ColumnRole.ATTRIBUTE),
             ColumnMapping(
-                column="customer_id", role=ColumnRole.RELATION_FK,
-                target_label="Customer", relationship_type="PLACED_BY",
+                column="customer_id",
+                role=ColumnRole.RELATION_FK,
+                target_label="Customer",
+                relationship_type="PLACED_BY",
             ),
             ColumnMapping(
-                column="country", role=ColumnRole.DIMENSION_NODE,
-                target_label="Country", relationship_type="SHIPPED_TO",
+                column="country",
+                role=ColumnRole.DIMENSION_NODE,
+                target_label="Country",
+                relationship_type="SHIPPED_TO",
             ),
             ColumnMapping(column="notes", role=ColumnRole.IGNORE),
         ],
@@ -81,7 +88,10 @@ def test_to_graph_pattern_structure():
     gp = proposal.to_graph_pattern()
     labels = {n.label for n in gp.node_definitions}
     assert labels == {"Order", "Customer", "Country"}
-    rels = {(r.from_node, r.relationship_type, r.to_node) for r in gp.relationship_definitions}
+    rels = {
+        (r.from_node, r.relationship_type, r.to_node)
+        for r in gp.relationship_definitions
+    }
     assert ("Order", "PLACED_BY", "Customer") in rels
     assert ("Order", "SHIPPED_TO", "Country") in rels
     # order_id es clave requerida; amount opcional; notes ignorada.
@@ -93,7 +103,9 @@ def test_to_graph_pattern_structure():
 
 def test_synthetic_key_when_no_row_key():
     proposal = TabularSchemaProposal(
-        source="t", row_node_label="T", row_key_columns=[],
+        source="t",
+        row_node_label="T",
+        row_key_columns=[],
         columns=[ColumnMapping(column="x", role=ColumnRole.ATTRIBUTE)],
     )
     assert proposal.row_key_property_names() == ["row_uid"]
@@ -110,8 +122,11 @@ def test_proposal_dict_roundtrip():
         columns=[
             ColumnMapping(column="order_id", role=ColumnRole.NODE_KEY, confidence=0.95),
             ColumnMapping(
-                column="country", role=ColumnRole.DIMENSION_NODE,
-                target_label="Country", relationship_type="SHIPPED_TO", confidence=0.8,
+                column="country",
+                role=ColumnRole.DIMENSION_NODE,
+                target_label="Country",
+                relationship_type="SHIPPED_TO",
+                confidence=0.8,
             ),
         ],
     )

@@ -262,13 +262,29 @@ def make_llm_fact_critic(
     *,
     prompt_template: str = _FAITHFULNESS_PROMPT,
 ) -> FactCritic:
-    """Crítico de faithfulness respaldado por un chat model LangChain.
+    """Crítico de faithfulness respaldado por CUALQUIER LLM/agente, no solo LangChain.
 
-    ``llm`` es cualquier objeto con ``.invoke(str) -> mensaje con .content`` (p. ej.
-    ``ChatOpenAI``). No hay import de ``langchain_*`` aquí: el modelo se inyecta desde
-    el composition root, manteniendo el dominio limpio y el módulo importable sin LLM.
+    Ungraph debe ser agnóstico: cualquier sistema agéntico que instale el paquete
+    tiene que poder enchufar su propio motor sin adoptar una convención de Ungraph.
+    Por eso ``llm`` acepta dos formas, sin exigir herencia ni import de LangChain:
+
+    - Objeto con ``.invoke(str) -> mensaje con .content`` (convención de chat models
+      LangChain: ``ChatOpenAI``, ``ChatAnthropic``, etc.) -- se mantiene por
+      compatibilidad con lo ya cableado en el composition root.
+    - Un ``Callable[[str], str]`` plano -- cualquier otra cosa (SDK crudo de OpenAI/
+      Anthropic envuelto en un lambda, un agente propio, un mock) expone un punto de
+      entrada mínimo: recibe el prompt, devuelve texto.
+
+    No hay import de ``langchain_*``/``openai`` aquí: el modelo se inyecta desde el
+    composition root, manteniendo el dominio limpio y el módulo importable sin LLM.
     """
     from ungraph.utils.llm_json import parse_llm_json_object
+
+    def _call_llm(prompt: str) -> str:
+        if hasattr(llm, "invoke"):
+            resp = llm.invoke(prompt)
+            return str(getattr(resp, "content", resp))
+        return str(llm(prompt))
 
     def _critic(candidate: CandidateFact, passages: List[str]) -> FactJudgment:
         evidence_text = "\n".join(f"- {p}" for p in passages) or "(no evidence)"
@@ -278,9 +294,8 @@ def make_llm_fact_critic(
             predicate=candidate.predicate_hint or "RELATED_TO",
             object=candidate.object,
         )
-        resp = llm.invoke(prompt)
-        content = getattr(resp, "content", resp)
-        data = parse_llm_json_object(str(content))
+        content = _call_llm(prompt)
+        data = parse_llm_json_object(content)
         return FactJudgment(
             supported=bool(data.get("supported", False)),
             confidence=float(data.get("confidence", 0.5)),

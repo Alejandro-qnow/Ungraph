@@ -35,9 +35,9 @@ def test_family_wave_compared_with_deltas():
     assert v["status"] == "COMPARED"
     assert v["pass"] is True
     assert v["n_families"] == 2
-    assert v["deltas_vs_baseline"]["pattern"]["delta"]["entity_recall"] == pytest.approx(
-        -0.27
-    )
+    assert v["deltas_vs_baseline"]["pattern"]["delta"][
+        "entity_recall"
+    ] == pytest.approx(-0.27)
 
 
 @pytest.mark.unit

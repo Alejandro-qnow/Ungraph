@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from neo4j.exceptions import ClientError
 
@@ -28,38 +28,62 @@ class Neo4jCatalogRepository(CatalogRepository):
             self._driver = graph_session()
         return self._driver
 
-    def exists_with_sha256(self, source_sha256: str) -> bool:
+    def exists_with_sha256(self, source_sha256: str, *, saber_id: Optional[str] = None) -> bool:
+        if saber_id is not None:
+            q = """
+            MATCH (a:BibliographicArticle {source_sha256: $sha, saberId: $saber_id})
+            RETURN a LIMIT 1
+            """
+            return self._scalar(q, sha=source_sha256, saber_id=saber_id)
         q = """
         MATCH (a:BibliographicArticle {source_sha256: $sha})
         RETURN a LIMIT 1
         """
         return self._scalar(q, sha=source_sha256)
 
-    def exists_with_doi_norm(self, doi_norm: str) -> bool:
+    def exists_with_doi_norm(self, doi_norm: str, *, saber_id: Optional[str] = None) -> bool:
+        if saber_id is not None:
+            q = """
+            MATCH (a:BibliographicArticle {doi_norm: $doi, saberId: $saber_id})
+            RETURN a LIMIT 1
+            """
+            return self._scalar(q, doi=doi_norm, saber_id=saber_id)
         q = """
         MATCH (a:BibliographicArticle {doi_norm: $doi})
         RETURN a LIMIT 1
         """
         return self._scalar(q, doi=doi_norm)
 
-    def exists_with_external_id(self, external_id: str) -> bool:
+    def exists_with_external_id(self, external_id: str, *, saber_id: Optional[str] = None) -> bool:
+        if saber_id is not None:
+            q = """
+            MATCH (a:BibliographicArticle {external_id: $eid, saberId: $saber_id})
+            RETURN a LIMIT 1
+            """
+            return self._scalar(q, eid=external_id, saber_id=saber_id)
         q = """
         MATCH (a:BibliographicArticle {external_id: $eid})
         RETURN a LIMIT 1
         """
         return self._scalar(q, eid=external_id)
 
-    def list_abstract_embedding_rows(self, limit: int = 256) -> List[Tuple[str, List[float]]]:
-        q = """
+    def list_abstract_embedding_rows(
+        self, limit: int = 256, *, saber_id: Optional[str] = None
+    ) -> List[Tuple[str, List[float]]]:
+        scope = "AND a.saberId = $saber_id" if saber_id is not None else ""
+        q = f"""
         MATCH (a:BibliographicArticle)
-        WHERE a.abstract_embedding IS NOT NULL
+        WHERE a.abstract_embedding IS NOT NULL {scope}
         RETURN a.document_uid AS uid, a.abstract_embedding AS emb
         ORDER BY a.ingested_at DESC
         LIMIT $lim
         """
+        params: Dict[str, Any] = {"lim": limit}
+        if saber_id is not None:
+            params["saber_id"] = saber_id
         driver = self._get_driver()
         with driver.session(database=self.database) as session:
-            rows = session.execute_read(lambda tx: list(tx.run(q, lim=limit)))
+            rows = session.execute_read(lambda tx: list(tx.run(q, **params)))
         out: List[Tuple[str, List[float]]] = []
         for r in rows:
             uid = r.get("uid")
@@ -67,6 +91,24 @@ class Neo4jCatalogRepository(CatalogRepository):
             if uid and emb:
                 out.append((str(uid), list(emb)))
         return out
+
+    def find_document_sha256(self, logical_name: str, *, saber_id: str) -> Optional[str]:
+        q = """
+        MATCH (a:BibliographicArticle {saberId: $saber_id, canonical_filename: $name})
+        RETURN a.source_sha256 AS sha
+        ORDER BY a.ingested_at DESC
+        LIMIT 1
+        """
+        driver = self._get_driver()
+        try:
+            with driver.session(database=self.database) as session:
+                rows = session.execute_read(
+                    lambda tx: list(tx.run(q, saber_id=saber_id, name=logical_name))
+                )
+        except ClientError as e:
+            logger.warning("Catalog query warning (label may be missing): %s", e)
+            return None
+        return rows[0].get("sha") if rows else None
 
     def merge_article(self, row: BibliographicArticleRecord) -> None:
         q = """
@@ -83,6 +125,14 @@ class Neo4jCatalogRepository(CatalogRepository):
             a.embedded_file_metadata_snapshot = $embedded_snapshot,
             a.ingested_at = coalesce($ingested_at, timestamp())
         """
+        scoped: Dict[str, Any] = {}
+        if row.saber_id is not None:
+            q += " SET a.saberId = $saber_id, a.logical_name = $logical_name "
+            scoped["saber_id"] = row.saber_id
+            scoped["logical_name"] = row.logical_name
+        if row.properties:
+            q += " SET a += $props "
+            scoped["props"] = dict(row.properties)
         driver = self._get_driver()
         try:
             with driver.session(database=self.database) as session:
@@ -101,6 +151,7 @@ class Neo4jCatalogRepository(CatalogRepository):
                         source_size_bytes=row.source_size_bytes,
                         embedded_snapshot=row.embedded_file_metadata_snapshot,
                         ingested_at=row.ingested_at,
+                        **scoped,
                     )
                 )
         except ClientError as e:

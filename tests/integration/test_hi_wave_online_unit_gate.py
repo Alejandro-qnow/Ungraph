@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-DOMAIN = Path(__file__).resolve().parents[2] / "benchmarks" / "domains" / "knowledge_graphs"
+DOMAIN = (
+    Path(__file__).resolve().parents[2] / "benchmarks" / "domains" / "knowledge_graphs"
+)
 
 pytestmark = pytest.mark.integration
 
@@ -25,7 +27,10 @@ def spacy_en_available():
 
 
 def test_hi_wave_online_none_vs_ner(neo4j_clean_bundle, spacy_en_available):
-    from ungraph.evaluation.domain_pipeline import hi_wave_configs, run_architecture_online
+    from ungraph.evaluation.domain_pipeline import (
+        hi_wave_configs,
+        run_architecture_online,
+    )
 
     corpus = DOMAIN / "corpus" / "kg_survey.md"
     gold = DOMAIN / "gold.json"
@@ -50,7 +55,10 @@ def test_hi_wave_online_none_vs_ner(neo4j_clean_bundle, spacy_en_available):
         runs.append(run)
         sc = run.scorecard or {}
         assert "transform" in sc and "rag_qa" in sc
-        assert sc["rag_qa"].get("eval_mode") == "topk_retrieved" or "answer_correctness" in sc["rag_qa"]
+        assert (
+            sc["rag_qa"].get("eval_mode") == "topk_retrieved"
+            or "answer_correctness" in sc["rag_qa"]
+        )
 
     by_inf = {r.architecture["inference"]: r for r in runs}
     assert "none" in by_inf and "ner" in by_inf
@@ -58,4 +66,7 @@ def test_hi_wave_online_none_vs_ner(neo4j_clean_bundle, spacy_en_available):
     er_ner = float(by_inf["ner"].scorecard["transform"].get("entity_recall") or 0)
     # Con gold alineado al corpus, ner debe materializar al menos alguna Entity
     assert er_ner >= er_none
-    assert by_inf["none"].scorecard["transform"].get("n_graph_entities", 0) == 0 or er_none == 0.0
+    assert (
+        by_inf["none"].scorecard["transform"].get("n_graph_entities", 0) == 0
+        or er_none == 0.0
+    )

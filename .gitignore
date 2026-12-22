@@ -18,6 +18,27 @@ scripts/.env
 scripts/.env.*
 scripts/**/__pycache__/
 
+benchmarks/*
+
+# Investigación/experimentos que no deben salir de este repo local -- nunca
+# publicar en el remoto público (ver incidente 2026-11-30: push accidental de
+# una rama de research completa a GitHub público, revertido).
+reports/*
+agent/*
+mcp_servers/*
+report-ui/*
+_crawl_*/
+.claude/
+
+wiki/*
+
+# Documentación interna: solo local. Otras exclusiones privadas viven en .git/info/exclude.
+docs/experiment/
+docs/research/
+docs/product/
+docs/validation/
+ungraph/notebooks/research/
+ungraph/notebooks/_notebook_crawl_demo/
 
 lab/*
 lab

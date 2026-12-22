@@ -8,7 +8,7 @@ Audiencia: research / developer. Argumento epistémico y taxonomía de familias:
 
 Sin un **contrato de artefacto** compartido, cada motor de “inferencia” inventa su propia salida y las Y dejan de ser conmensurables. El problema epistémico no es elegir el mejor NER: es poder **comparar** proposiciones de conocimiento (entidades, relaciones, hechos anclados) bajo la misma vara, aunque cambie la familia (spaCy, patrón léxico, LLM, solver, …).
 
-Abstraer Infer ≠ generalizar el diseño de inferir. El slot fija *qué* se emite y *cómo se ancla* a evidencia; no unifica *cómo* se razona por dentro ([`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md)).
+Abstraer Infer ≠ generalizar el diseño de inferir. El slot fija *qué* se emite y *cómo se ancla* a evidencia; no unifica *cómo* se razona por dentro.
 
 ## Theory
 
@@ -20,7 +20,7 @@ En KBC clásico (DeepDive, NELL) lo medible no es el parser interno sino la **cr
 
 | | |
 |--|--|
-| **is** | `InferenceService` en dominio; modos `ner` / `pattern` (+ LLM según extras); baseline `inference=none` para H_I; campos `extraction_method` y provenance a chunk; `hybrid` declarado **no implementado** |
+| **is** | `InferenceService` en dominio; modos `ner` / `pattern` (+ LLM según extras); baseline `inference=none` (solo Extract + Transform); campos `extraction_method` y provenance a chunk; `hybrid` declarado **no implementado** |
 | **will be** | Artefactos Belief/Claim first-class; `supports`/`challenges` (EVI, I15); solvers FOL/OWL como familias enchufables al mismo I/O; promoción bronze→gold como estado de curación medible (I23) — no afirmado como producción |
 
 ## In Ungraph
@@ -52,7 +52,7 @@ El pipeline de ingesta llama al slot **después** de chunking + embeddings (Tran
 
 - `provenance_ref` / `mentions` → anclar al `chunk.id`
 - En Neo4j (probe de persistencia): facts con `DERIVED_FROM`; `evidence_coverage` en el scorecard
-- `curation_state`: ciclo Extracted → Curated / Invalid (ops; **no** es Y científica de H_I)
+- `curation_state`: ciclo Extracted → Curated / Invalid (operativo; no es una métrica de calidad)
 
 ### API del slot (probe)
 
@@ -65,22 +65,42 @@ class InferenceService(ABC):
 
 Factory: `create_inference_service(settings, language=…)` en el composition root de aplicación.
 
+### Harness propose → critique → verify (opcional, no reemplaza el slot)
+
+El slot produce (`propose`); `ungraph.reasoning.agentic` aporta el `critique`/`verify`
+anclado (señales deterministas: co-ocurrencia, ontología + `FactCritic` LLM opcional
+vía `make_llm_fact_critic`, inyectado — sin import de `langchain_*` en el crítico).
+Antes solo se usaba en `ungraph/evaluation/ablation_harness.py` (DoE de evaluación);
+con `inference_critique_enabled=True`, `create_knowledge_mining_use_case` lo cablea
+en el minado real: cada `Relation` extraída se critica contra la evidencia del propio
+chunk y su `curation_state` queda `Curated`/`Invalid` antes de persistir (`Extracted`
+si la bandera está apagada — comportamiento sin cambios).
+
+Esto es exactamente el patrón "Ungraph dirige al LLM" que pide el harness: Ungraph
+arma el prompt de faithfulness, exige un juicio JSON estructurado y decide con señales
+propias — el LLM nunca decide solo. El `FactCritic` acepta cualquier objeto con
+`.invoke(str) -> mensaje con .content` (no acopla a OpenAI); `OPENAI_API_KEY` es hoy
+la única vía de prueba configurada vía `ChatOpenAI`, no una dependencia del contrato.
+
+### Auto-evaluación
+
+`ungraph.reasoning` expone dos funciones para que un consumidor (por ejemplo, un agente)
+sepa si la extracción se está desviando. Reusan `ungraph/evaluation/`:
+
+| Función | Fachada | Tipo | Reusa |
+|----------|---------|------|-------|
+| `curation_drift` | `ungraph.reasoning.curation_drift` | Determinista | `ungraph/evaluation/curation_stats.py` (nuevo, agrega `curation_state` sobre el grafo) |
+| `evaluate_extraction` | `ungraph.reasoning.evaluate_chunk_extraction` | No-determinista (LLM) | `ungraph/evaluation/extraction_deepeval.py` (ya existía, solo no estaba expuesto) |
+
+`curation_drift` responde "¿cuántas relaciones rechazó el crítico?" (`relation_invalid_ratio`,
+`None` si `inference_critique_enabled` está apagado — no hay nada que medir, no "todo bien").
+`evaluate_extraction` responde "¿esta entidad tiene apoyo real en el texto?" vía
+`ContextualRelevancyMetric` de DeepEval, re-extrayendo sin persistir.
+
 ### Qué no es el contrato
 
 - Un mega-diseño multiagente o “verify” post-hoc (Capa 2) no sustituye este I/O.
 - `hybrid` → `NotImplementedError` hasta que exista implementación medible.
-- `inference=none` es baseline ET de H_I, no una familia Infer.
+- `inference=none` es la línea base ET (sin inferencia), no una familia Infer.
 
-Comparación científica: misma recipe Capa 0 → swap solo `inference` → Y de capa B. Detalle de oleadas: [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), [`../experiment/BENCHMARK_ETI_DOMAINS.md`](../experiment/BENCHMARK_ETI_DOMAINS.md). Comando runner: ver plan / [`inference.md`](inference.md) (no how-to de ingesta aquí).
-
-## Open claims (falseables)
-
-### Claim H_slot_commensurable
-
-- **Enunciado:** Familias enchufadas al mismo `InferenceService` producen artefactos conmensurables (`extraction_method` + provenance a chunk) tales que un swap de familia mueve Y de capa B de forma interpretable.
-- **Predicción observable:** En family-wave `ner` vs `pattern` (y más adelante LLM), al menos una Y de recall/evidencia/tarea o latencia discrimina; no empate trivial en todas las Y con tipos rotos.
-- **Protocolo mínimo:** `capa0_artifact.json`; `--design family-wave`; ver [`inference.md`](inference.md) Claim H_I_family y [`../experiment/BENCHMARK_ETI_DOMAINS.md`](../experiment/BENCHMARK_ETI_DOMAINS.md).
-- **Falsación:** Si el artefacto no es comparable entre familias (campos ausentes, ids no anclados) o las Y son idénticas por fallo de contrato, el slot no sostiene comparación científica.
-- **Reproducibilidad:** Reports family-wave + `ExperimentRun` / scorecard.
-
-*Gate H_I (Infer aporta frente a ET)* está enunciado en [`inference.md`](inference.md) y cerrado PASS en seed KG en el plan maestro — no se re-diseña DoE aquí.
+Para comparar familias: misma receta de Capa 0, cambiar solo `inference` y medir por separado. Ver [`inference.md`](inference.md).

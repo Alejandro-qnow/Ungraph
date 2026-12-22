@@ -56,7 +56,7 @@ Example programmatic configuration:
 from dotenv import load_dotenv, find_dotenv
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional, Dict, Any, Literal
+from typing import Optional, Dict, Any, Literal, List
 import os
 from pathlib import Path
 
@@ -92,6 +92,7 @@ class Settings(BaseSettings):
         case_sensitive=False,  # Allow case-insensitive env vars
         env_file='.env',
         env_file_encoding='utf-8',
+        extra='ignore',  # host apps (e.g. Construct) share the process env/.env; their own vars aren't ours to validate
     )
     
     # Ollama Configuration
@@ -167,14 +168,31 @@ class Settings(BaseSettings):
         default="sentence-transformers/all-MiniLM-L6-v2",
         description="Default embedding model"
     )
+    embedding_offline: Literal["never", "auto", "always"] = Field(
+        default="never",
+        description=(
+            "Network policy when loading the embedding model: 'never' (default, the hub may "
+            "fetch metadata), 'auto' (local cache only, download if missing), 'always' "
+            "(local cache only, error if missing). UNGRAPH_EMBEDDING_OFFLINE."
+        ),
+    )
 
     # Inference Configuration
     inference_mode: str = Field(
         default="ner",
         description=(
-            "Inference mode: 'ner' (spaCy NER), 'pattern' (symbolic lexical), "
-            "'llm' (OpenAI), or 'hybrid' (planned)"
+            "Inference mode: 'ner' (spaCy NER, tipos fijos), 'pattern' (symbolic lexical), "
+            "'gliner' (NER zero-shot, tipos de entidad arbitrarios vía labels; requiere "
+            "ungraph[infer-gliner]), 'llm' (OpenAI), 'none' (sin fase Inference: solo "
+            "chunks y embeddings), or 'hybrid' (planned)"
         )
+    )
+    inference_gliner_labels: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Tipos de entidad a buscar cuando inference_mode='gliner' (zero-shot). "
+            "Si None, usa DEFAULT_LABELS de GlinerInferenceService (genéricos)."
+        ),
     )
     inference_model_budget: Literal["economy", "balanced", "quality"] = Field(
         default="balanced",
@@ -202,6 +220,17 @@ class Settings(BaseSettings):
         description=(
             "Ontology profile for LLM ``allowed_nodes`` / ``allowed_relationships``: "
             "preset ids (general, minimal, default) or ``ontology_sparql_profile_id`` when SPARQL is configured."
+        ),
+    )
+    inference_critique_enabled: bool = Field(
+        default=False,
+        description=(
+            "Harness propose->critique->verify (ungraph.reasoning.agentic) en mine_knowledge: "
+            "cada Relation extraida se somete a make_structural_verifier (senales deterministas "
+            "de evidencia/ontologia). Si hay openai_api_key disponible, se suma un FactCritic "
+            "LLM (make_llm_fact_critic) como senal adicional -- Ungraph dirige al LLM a juzgar "
+            "faithfulness, no al reves. Sin esta bandera, el comportamiento de mine_knowledge "
+            "no cambia (curation_state queda en 'Extracted')."
         ),
     )
     ontology_sparql_endpoint: Optional[str] = Field(

@@ -16,14 +16,12 @@ def test_consolidate_merges_case_insensitive_entities(neo4j_clean_bundle) -> Non
     database = neo4j_clean_bundle["database"]
 
     with driver.session(database=database) as session:
-        session.run(
-            """
+        session.run("""
             CREATE (c:Chunk {chunk_id: 'eg-int-chunk', page_content: 'x', filename: 'f', page_number: 1})
             CREATE (e1:Entity {name: 'Acme'})
             CREATE (e2:Entity {name: 'acme'})
             CREATE (c)-[:MENTIONS]->(e2)
-            """
-        )
+            """)
 
     svc = Neo4jEntityGraphMaintenanceService(database=database)
     removed = svc.consolidate_entities_case_insensitive()
@@ -43,14 +41,12 @@ def test_resolve_merges_punctuation_variant(neo4j_clean_bundle) -> None:
     database = neo4j_clean_bundle["database"]
 
     with driver.session(database=database) as session:
-        session.run(
-            """
+        session.run("""
             CREATE (c:Chunk {chunk_id: 'eg-int-chunk2', page_content: 'x', filename: 'f', page_number: 1})
             CREATE (e1:Entity {name: 'Foo'})
             CREATE (e2:Entity {name: 'Foo.'})
             CREATE (c)-[:MENTIONS]->(e2)
-            """
-        )
+            """)
 
     svc = Neo4jEntityGraphMaintenanceService(database=database)
     svc.consolidate_entities_case_insensitive()

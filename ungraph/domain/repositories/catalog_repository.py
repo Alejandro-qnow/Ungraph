@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -23,10 +23,27 @@ class BibliographicArticleRecord:
     source_size_bytes: Optional[int] = None
     embedded_file_metadata_snapshot: Optional[str] = None
     ingested_at: Optional[int] = None
+    #: Ámbito (saber) y nombre lógico del documento; None = catálogo global (0.1.6).
+    saber_id: Optional[str] = None
+    logical_name: Optional[str] = None
+    #: Propiedades extra validadas (``DocumentIdentity.properties``).
+    properties: Optional[Dict[str, Any]] = None
 
 
 class CatalogRepository(ABC):
-    """Read/write bibliography catalog for dedup and bookkeeping."""
+    """Read/write bibliography catalog for dedup and bookkeeping.
+
+    Los métodos ``exists_*`` y ``list_abstract_embedding_rows`` de la implementación
+    Neo4j aceptan ``saber_id`` (solo por nombre) para limitar la búsqueda a un saber.
+    Las implementaciones de terceros que no lo acepten siguen funcionando mientras no
+    se use el ámbito: el guard solo pasa ``saber_id`` cuando el documento lo tiene.
+    """
+
+    def find_document_sha256(self, logical_name: str, *, saber_id: str) -> Optional[str]:
+        """sha256 de la versión catalogada de ``logical_name`` dentro de ``saber_id`` (o None)."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support saber-scoped documents"
+        )
 
     @abstractmethod
     def exists_with_sha256(self, source_sha256: str) -> bool:

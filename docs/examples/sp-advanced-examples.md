@@ -3,7 +3,7 @@
 Mínimos reproductibles que combinan varios documentos, patrones de grafo y `search_with_pattern`.  
 Audiencia: developer. Básicos primero: [`sp-basic-examples.md`](sp-basic-examples.md). Contratos: [`../api/sp-public-api.md`](../api/sp-public-api.md), [`../api/sp-search-patterns.md`](../api/sp-search-patterns.md). How-to: [`../guides/search.md`](../guides/search.md), [`../guides/sp-custom-patterns.md`](../guides/sp-custom-patterns.md).
 
-Retrieval / GraphRAG = **interfaz** sobre el almacén — [`../concepts/eti-spine.md`](../concepts/eti-spine.md), [`../theory/sp-graphrag.md`](../theory/sp-graphrag.md). No son métricas PRODUCT [§5](../product/PRODUCT.md).
+Retrieval / GraphRAG = **interfaz** sobre el almacén — [`../concepts/eti-spine.md`](../concepts/eti-spine.md), [`../theory/sp-graphrag.md`](../theory/sp-graphrag.md). No son métricas de calidad validadas.
 
 ## Prerrequisitos
 
@@ -185,7 +185,7 @@ print(
 )
 ```
 
-**Resultado observable:** conteos y scores por patrón. No interpretar diferencias como “ganador” sin protocolo en [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md).
+**Resultado observable:** conteos y scores por patrón. No interpretar diferencias como “ganador” sin protocolo.
 
 ## 8. Patrones avanzados (extras; opcional)
 
@@ -211,11 +211,7 @@ for r in results:
 | | |
 |--|--|
 | **is** | Multi-ingest; `hybrid_search` con vecinos; `GraphPattern` + `ingest_document(..., pattern=)`; `search_with_pattern` básicos (`basic`, `metadata_filtering`, `parent_child`) con proyección a `SearchResult` |
-| **will be** | Scorecards confrontables entre modos; depuración EVI; patrones de conocimiento estables desde Infer — [PRODUCT §5](../product/PRODUCT.md), plan maestro |
-
-## Open claims
-
-N/A. Claims medibles de ranking/ET vs ETI → experiment/research, no este archivo.
+| **will be** | Scorecards confrontables entre modos; depuración EVI; patrones de conocimiento estables desde Infer |
 
 ## Referencias
 

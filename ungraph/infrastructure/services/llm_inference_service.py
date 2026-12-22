@@ -34,11 +34,11 @@ Usage:
     relations = service.extract_relations(chunk, entities)
     facts = service.infer_facts(chunk)
 
-Status: Experimental (v0.1.0)
+Status: Experimental.
 
-Note: This implementation provides basic LLM-based extraction. Advanced features
-like dynamic example selection, confidence scoring, and Opik evaluation are
-planned for v0.2.0.
+Note: This implementation provides basic LLM-based extraction. Dynamic example
+selection, confidence scoring and external evaluation are not implemented yet
+(no committed version).
 """
 
 from typing import Dict, List, Optional, Any

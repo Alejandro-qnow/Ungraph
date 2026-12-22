@@ -15,7 +15,9 @@ pytestmark = pytest.mark.integration
 
 pd = pytest.importorskip("pandas")
 
-from ungraph.application.use_cases.ingest_tabular import IngestTabularUseCase  # noqa: E402
+from ungraph.application.use_cases.ingest_tabular import (  # noqa: E402
+    IngestTabularUseCase,
+)
 from ungraph.domain.value_objects.tabular_data import TabularData  # noqa: E402
 from ungraph.domain.value_objects.tabular_schema import (  # noqa: E402
     ColumnMapping,
@@ -56,12 +58,16 @@ def _orders_proposal() -> TabularSchemaProposal:
             ColumnMapping(column="order_id", role=ColumnRole.NODE_KEY),
             ColumnMapping(column="amount", role=ColumnRole.ATTRIBUTE),
             ColumnMapping(
-                column="customer_id", role=ColumnRole.RELATION_FK,
-                target_label="CustomerIt", relationship_type="PLACED_BY",
+                column="customer_id",
+                role=ColumnRole.RELATION_FK,
+                target_label="CustomerIt",
+                relationship_type="PLACED_BY",
             ),
             ColumnMapping(
-                column="country", role=ColumnRole.DIMENSION_NODE,
-                target_label="CountryIt", relationship_type="SHIPPED_TO",
+                column="country",
+                role=ColumnRole.DIMENSION_NODE,
+                target_label="CountryIt",
+                relationship_type="SHIPPED_TO",
             ),
         ],
     )
@@ -86,13 +92,23 @@ def test_save_tabular_creates_nodes_and_relations(neo4j_clean_bundle):
     # 5 clientes distintos (100..104), 3 países
     assert _count(driver, database, "MATCH (c:CustomerIt) RETURN count(c)") == 5
     assert _count(driver, database, "MATCH (c:CountryIt) RETURN count(c)") == 3
-    assert _count(
-        driver, database, "MATCH (:OrderIt)-[:PLACED_BY]->(:CustomerIt) RETURN count(*)"
-    ) == 30
+    assert (
+        _count(
+            driver,
+            database,
+            "MATCH (:OrderIt)-[:PLACED_BY]->(:CustomerIt) RETURN count(*)",
+        )
+        == 30
+    )
     # provenance
-    assert _count(
-        driver, database, "MATCH (:TabularSource)-[:HAS_ROW]->(:OrderIt) RETURN count(*)"
-    ) == 30
+    assert (
+        _count(
+            driver,
+            database,
+            "MATCH (:TabularSource)-[:HAS_ROW]->(:OrderIt) RETURN count(*)",
+        )
+        == 30
+    )
 
 
 def test_reingestion_is_idempotent(neo4j_clean_bundle):

@@ -1,0 +1,17 @@
+Estimado equipo de documentación:
+
+Les escribo para proponer una mejora en la guía de instalación. Varias personas nuevas
+en el proyecto se confunden al configurar la conexión con Neo4j, porque el ejemplo usa
+el puerto 7474 (el del navegador) en vez del 7687 (el protocolo Bolt).
+
+Sugiero tres cambios concretos:
+
+1. Mostrar primero el URI completo: bolt://localhost:7687.
+2. Explicar la diferencia entre el puerto del navegador y el de Bolt.
+3. Agregar un comando corto para verificar la conexión antes de ingerir documentos.
+
+Con estos ajustes, la primera ingesta debería funcionar sin pasos extra. Quedo atento
+a sus comentarios.
+
+Saludos cordiales,
+Equipo de ejemplo

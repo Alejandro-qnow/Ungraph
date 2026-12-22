@@ -428,6 +428,77 @@ class Neo4jSearchService(SearchService):
         
         return results
     
+    def fetch_graph_context_for_chunks(
+        self,
+        chunk_ids: List[str],
+        *,
+        min_confidence: float = 0.0,
+    ) -> dict:
+        """
+        Contexto grafo-anclado por chunk: entidades y relaciones tipadas.
+
+        Para cada chunk devuelve:
+        - ``entities``: objetos de Facts ``MENTIONS`` con provenance ``DERIVED_FROM``
+          hacia el chunk (``confidence >= min_confidence``), con su ``type``.
+        - ``relations``: relaciones tipadas ``(s:Entity)-[r]->(o:Entity)`` cuyo
+          sujeto está mencionado por el chunk (``type(r) <> 'MENTIONS'``).
+
+        Se usa para :func:`~ungraph.evaluation.retrieval_context_eval.retrieve_graphrag_contexts`.
+
+        Returns:
+            ``{chunk_id: {"entities": [...], "relations": [...]}}`` (solo chunks con datos).
+        """
+        if not chunk_ids:
+            return {}
+
+        query = """
+        UNWIND $chunk_ids AS cid
+        MATCH (c:Chunk {chunk_id: cid})
+        CALL {
+            WITH c
+            MATCH (f:Fact)-[:DERIVED_FROM]->(c)
+            WHERE f.object IS NOT NULL AND f.confidence >= $min_conf
+            OPTIONAL MATCH (e:Entity {name: f.object})
+            RETURN collect(DISTINCT {
+                name: f.object,
+                type: e.type,
+                confidence: f.confidence
+            }) AS entities
+        }
+        CALL {
+            WITH c
+            MATCH (c)-[:MENTIONS]->(s:Entity)-[r]->(o:Entity)
+            WHERE type(r) <> 'MENTIONS' AND s.name <> o.name
+            RETURN collect(DISTINCT {
+                subject: s.name,
+                predicate: coalesce(r.relation_type, type(r)),
+                object: o.name
+            }) AS relations
+        }
+        RETURN cid, entities, relations
+        """
+
+        driver = self._get_driver()
+        out: dict = {}
+        try:
+            with driver.session(database=self.database) as session:
+                records = session.run(
+                    query,
+                    chunk_ids=list(chunk_ids),
+                    min_conf=float(min_confidence),
+                )
+                for record in records:
+                    cid = record["cid"]
+                    entities = list(record["entities"] or [])
+                    relations = list(record["relations"] or [])
+                    if entities or relations:
+                        out[cid] = {"entities": entities, "relations": relations}
+        except Exception as e:
+            logger.error(f"Error in fetch_graph_context_for_chunks: {e}", exc_info=True)
+            raise
+
+        return out
+
     def close(self) -> None:
         """Cierra la conexión a Neo4j."""
         if self._driver:

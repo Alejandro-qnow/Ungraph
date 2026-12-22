@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     )
     from ungraph.domain.services.ontology_resolver import OntologyResolver
     from ungraph.domain.value_objects.ontology_profile import OntologyProfile
+    from ungraph.infrastructure.repositories.neo4j_saber_repository import (
+        Neo4jSaberRepository,
+    )
 
 # Infrastructure - Implementaciones concretas
 from ungraph.infrastructure.repositories.neo4j_catalog_repository import Neo4jCatalogRepository
@@ -47,6 +50,22 @@ from ungraph.infrastructure.services.neo4j_index_service import Neo4jIndexServic
 from ungraph.infrastructure.services.heuristic_context_optimization_service import (
     HeuristicContextOptimizationService,
 )
+
+
+#: Valores de ``inference_mode`` que apagan la fase Inference (sin Entity/Fact/relaciones).
+INFERENCE_DISABLED_MODES = frozenset({"none", "off", "disabled"})
+
+
+def _settings_with_inference_mode(
+    settings: Settings, inference_mode: Optional[str]
+) -> Settings:
+    """Copia de ``settings`` con otro ``inference_mode`` (sin tocar el singleton global)."""
+    if inference_mode is None:
+        return settings
+    mode = str(inference_mode).strip().lower()
+    if not mode:
+        raise ValueError("inference_mode cannot be empty; use 'none' to disable inference")
+    return settings.model_copy(update={"inference_mode": mode})
 
 
 def _default_llm_inference_context_bundle():
@@ -262,8 +281,10 @@ def create_inference_service(
     Creates appropriate inference service based on configuration:
     - inference_mode="ner": SpacyInferenceService (NER-based, default)
     - inference_mode="pattern": LexicalPatternInferenceService (symbolic / lexical)
+    - inference_mode="gliner": GlinerInferenceService (NER zero-shot, tipos arbitrarios)
     - inference_mode="llm": LLMInferenceService (LLM-based, experimental)
-    - inference_mode="hybrid": NotImplementedError (planned for v0.2.0)
+    - inference_mode="none" (o "off"/"disabled"): None, sin fase Inference
+    - inference_mode="hybrid": NotImplementedError (sin fecha; ver docs/concepts/inference-slot.md)
     
     Args:
         settings: Configuration settings. If None, loads from environment.
@@ -289,6 +310,10 @@ def create_inference_service(
     
     inference_mode = settings.inference_mode.lower()
     
+    # Inference explícitamente apagada: solo ET (chunks + embeddings), sin Entity/Fact.
+    if inference_mode in INFERENCE_DISABLED_MODES:
+        return None
+
     # NER mode (default, existing implementation)
     if inference_mode == "ner":
         from ungraph.infrastructure.services.spacy_inference_service import (
@@ -324,6 +349,25 @@ def create_inference_service(
         )
 
         return LexicalPatternInferenceService()
+
+    # GLiNER mode (NER zero-shot, tipos de entidad arbitrarios; ver
+    # gliner_inference_service.py para la comparación vs ner/llm)
+    elif inference_mode == "gliner":
+        try:
+            from ungraph.infrastructure.services.gliner_inference_service import (
+                GlinerInferenceService,
+            )
+
+            gliner_labels = getattr(settings, "inference_gliner_labels", None)
+            return GlinerInferenceService(labels=gliner_labels)
+        except ImportError as e:
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.warning(
+                f"gliner no está disponible. Fase Inference deshabilitada. "
+                f"Instala con: pip install ungraph[infer-gliner] ({e})"
+            )
+            return None
 
     # LLM mode (new, experimental)
     elif inference_mode == "llm":
@@ -365,18 +409,18 @@ def create_inference_service(
             spacy_lexical_service=spacy_lex,
         )
     
-    # Hybrid mode (planned for v0.2.0)
+    # Hybrid mode: no implementado (sin versión comprometida)
     elif inference_mode == "hybrid":
         raise NotImplementedError(
-            "Hybrid inference mode (NER + LLM) is planned for v0.2.0. "
-            "Use 'ner' or 'llm' mode for now."
+            "Hybrid inference mode (NER + LLM) is not implemented. "
+            "Use 'ner', 'gliner', 'pattern' or 'llm'."
         )
     
     # Invalid mode
     else:
         raise ValueError(
             f"Invalid inference_mode: '{inference_mode}'. "
-            "Valid options: 'ner', 'pattern', 'llm', 'hybrid'"
+            "Valid options: 'ner', 'pattern', 'gliner', 'llm', 'none', 'hybrid'"
         )
 
 
@@ -425,7 +469,10 @@ def create_ingest_document_use_case(
     settings: Optional[Settings] = None,
     database: str = "neo4j",
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2",
-    inference_language: str = "en"
+    inference_language: str = "en",
+    *,
+    inference_mode: Optional[str] = None,
+    embedding_offline: Optional[str] = None,
 ) -> IngestDocumentUseCase:
     """
     Factory: crea y configura el caso de uso IngestDocumentUseCase.
@@ -440,6 +487,10 @@ def create_ingest_document_use_case(
         database: Nombre de la base de datos Neo4j (default: "neo4j")
         embedding_model: Modelo de embeddings a usar (default: all-MiniLM-L6-v2)
         inference_language: Idioma para inferencia ('en' para inglés, 'es' para español) (default: "en")
+        inference_mode: Override de ``settings.inference_mode`` solo para este caso de uso
+            (``"none"`` apaga la fase Inference). None = usar settings.
+        embedding_offline: Override de ``settings.embedding_offline``
+            (``"never"``/``"auto"``/``"always"``). None = usar settings.
     
     Note:
         Inference mode is determined by settings.inference_mode:
@@ -466,9 +517,16 @@ def create_ingest_document_use_case(
     
     chunking_service = LangChainChunkingService()
     
-    embedding_service = HuggingFaceEmbeddingService(
-        model_name=embedding_model
-    )
+    offline_mode = embedding_offline or getattr(settings, "embedding_offline", "never")
+    if offline_mode == "never":
+        # Misma llamada que 0.1.6 (los tests y subclases que parchean la clase no cambian).
+        embedding_service = HuggingFaceEmbeddingService(
+            model_name=embedding_model
+        )
+    else:
+        embedding_service = HuggingFaceEmbeddingService(
+            model_name=embedding_model, offline=offline_mode
+        )
     
     index_service = Neo4jIndexService(database=database)
     
@@ -477,7 +535,7 @@ def create_ingest_document_use_case(
     
     # Crear servicio de inferencia basado en settings
     inference_service = create_inference_service(
-        settings=settings,
+        settings=_settings_with_inference_mode(settings, inference_mode),
         language=inference_language
     )
 
@@ -503,8 +561,16 @@ def create_bulk_ingest_documents_use_case(
     database: str = "neo4j",
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2",
     inference_language: str = "en",
+    *,
+    inference_mode: Optional[str] = None,
+    embedding_offline: Optional[str] = None,
 ) -> BulkIngestDocumentsUseCase:
-    """Factory: ingest masivo con DuplicateGuard + catálogo Neo4j."""
+    """Factory: ingest masivo con DuplicateGuard + catálogo Neo4j.
+
+    ``inference_mode`` / ``embedding_offline``: overrides opcionales (ver
+    ``create_ingest_document_use_case``). Incluye un ``Neo4jSaberRepository`` para podar
+    versiones anteriores de documentos con ``saber_id``.
+    """
     from ungraph.application.use_cases.bulk_ingest_documents import (
         BulkIngestDocumentsUseCase,
     )
@@ -512,11 +578,17 @@ def create_bulk_ingest_documents_use_case(
 
     if settings is None:
         settings = get_settings()
+    extra_kw: dict = {}
+    if inference_mode is not None:
+        extra_kw["inference_mode"] = inference_mode
+    if embedding_offline is not None:
+        extra_kw["embedding_offline"] = embedding_offline
     ingest = create_ingest_document_use_case(
         settings=settings,
         database=database,
         embedding_model=embedding_model,
         inference_language=inference_language,
+        **extra_kw,
     )
     catalog = ingest.catalog_repository
     if catalog is None:
@@ -532,7 +604,17 @@ def create_bulk_ingest_documents_use_case(
         duplicate_guard=guard,
         catalog_repository=catalog,
         settings=settings,
+        saber_repository=create_saber_repository(database=database),
     )
+
+
+def create_saber_repository(database: str = "neo4j") -> "Neo4jSaberRepository":
+    """Factory: listar/borrar por saber (``delete_saber``, ``list_saber_documents``)."""
+    from ungraph.infrastructure.repositories.neo4j_saber_repository import (
+        Neo4jSaberRepository,
+    )
+
+    return Neo4jSaberRepository(database=database)
 
 
 def create_ingest_tabular_use_case(
@@ -595,6 +677,27 @@ def create_ingest_tabular_use_case(
     )
 
 
+def _mining_verifier_from_settings(settings: Settings):
+    """Construye el harness propose->critique->verify para ``mine_knowledge``.
+
+    Determinista por defecto (senales de evidencia/ontologia); si hay
+    ``openai_api_key`` disponible, suma un ``FactCritic`` LLM (Ungraph arma el
+    prompt de faithfulness y le pide al LLM un juicio estructurado -- es Ungraph
+    quien dirige al LLM, no al reves). Devuelve ``None`` si
+    ``inference_critique_enabled`` esta apagado (comportamiento sin cambios).
+    """
+    if not getattr(settings, "inference_critique_enabled", False):
+        return None
+
+    from ungraph.reasoning.agentic import make_llm_fact_critic, make_structural_verifier
+
+    onto = resolve_inference_ontology_profile(settings)
+    llm_critic = None
+    if getattr(settings, "openai_api_key", None):
+        llm_critic = make_llm_fact_critic(_chat_openai_for_llm_inference(settings))
+    return make_structural_verifier(ontology=onto, llm_critic=llm_critic)
+
+
 def create_knowledge_mining_use_case(
     settings: Optional[Settings] = None,
     database: str = "neo4j",
@@ -602,6 +705,11 @@ def create_knowledge_mining_use_case(
 ) -> KnowledgeMiningUseCase:
     """
     Re-inferencia sobre :Chunk sin :Fact derivados (CLI ``infer --kmining``).
+
+    Si ``settings.inference_critique_enabled`` esta activo, cada ``Relation``
+    extraida pasa por el harness propose->critique->verify
+    (``ungraph.reasoning.agentic``) antes de persistir -- ver
+    ``_mining_verifier_from_settings``.
 
     Raises:
         RuntimeError: si no hay ``InferenceService`` disponible (dependencias / modo).
@@ -617,10 +725,12 @@ def create_knowledge_mining_use_case(
         )
     chunk_repository = Neo4jChunkRepository(database=database)
     index_service = Neo4jIndexService(database=database)
+    verifier = _mining_verifier_from_settings(settings)
     return KnowledgeMiningUseCase(
         chunk_repository=chunk_repository,
         inference_service=inference,
         index_service=index_service,
+        verifier=verifier,
     )
 
 

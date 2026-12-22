@@ -23,6 +23,7 @@ from ungraph.domain.entities.fact import Fact
 from ungraph.domain.entities.entity import Entity
 from ungraph.domain.entities.relation import Relation
 from ungraph.domain.value_objects.entity_quality import is_low_value_entity_name
+from ungraph.domain.value_objects.relation_types import CO_OCCURS_WITH_RELATION_TYPE
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +229,7 @@ class SpacyInferenceService(InferenceService):
                     id=relation_id,
                     source_entity_id=source_entity.id,
                     target_entity_id=target_entity.id,
-                    relation_type="CO_OCCURS_WITH",
+                    relation_type=CO_OCCURS_WITH_RELATION_TYPE,
                     confidence=0.7,  # Confianza media para co-ocurrencia
                     provenance_ref=chunk.id,
                     extraction_method="spacy",

@@ -146,6 +146,3 @@ Las plantillas añaden `triage` hasta que el equipo asigne prioridad / milestone
 
 ## 9. Referencias cruzadas
 
-- Plan de ejecución e índice: [`PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md)
-- Producto y prioridades: [`PRODUCT.md`](../product/PRODUCT.md)
-- Skills de agentes: [`agent/AGENT_SKILLS.md`](../../agent/AGENT_SKILLS.md)

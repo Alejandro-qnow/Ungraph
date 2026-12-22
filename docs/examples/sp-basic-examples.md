@@ -3,7 +3,7 @@
 Mínimos reproductibles sobre la API pública (`import ungraph`).  
 Audiencia: developer. How-to narrado: [`../guides/sp-quickstart.md`](../guides/sp-quickstart.md). Contrato: [`../api/sp-public-api.md`](../api/sp-public-api.md). Espina: [`../concepts/eti-spine.md`](../concepts/eti-spine.md).
 
-Estos snippets demuestran **ingesta léxica + búsqueda como interfaz**. No son scorecard ni validación PRODUCT [§5](../product/PRODUCT.md).
+Estos snippets demuestran **ingesta léxica + búsqueda como interfaz**. No son scorecard ni validación.
 
 ## Prerrequisitos
 
@@ -99,7 +99,7 @@ chunks = ungraph.ingest_document(
 print("chunks:", len(chunks))
 ```
 
-`quality_score` del recomendador es heurística local, **no** scorecard experimental ([PRODUCT §5](../product/PRODUCT.md)).
+`quality_score` del recomendador es heurística local, **no** scorecard experimental.
 
 ## 5. Pipeline mínimo (configure → ingest → search)
 
@@ -143,13 +143,9 @@ Concepto léxico (no duplicar aquí): [`../concepts/sp-lexical-graphs.md`](../co
 | | |
 |--|--|
 | **is** | `configure`, `ingest_document`, `search` / `vector_search` / `hybrid_search`, `suggest_chunking_strategy`, `search_with_pattern(..., pattern_type="basic")` en `main` |
-| **will be** | Depuración EVI, creencias first-class, ranking confrontable — [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), [PRODUCT §5](../product/PRODUCT.md) |
+| **will be** | Depuración EVI, creencias first-class, ranking confrontable |
 
-No afirmar “mejor retrieval” ni precisión sin ExperimentRun en `validation/`.
-
-## Open claims
-
-N/A (página de mínimos reproductibles). Hipótesis medibles: plan maestro / research.
+No afirmar “mejor retrieval” ni precisión sin una evaluación reproducible (`ExperimentRun`).
 
 ## Siguiente
 

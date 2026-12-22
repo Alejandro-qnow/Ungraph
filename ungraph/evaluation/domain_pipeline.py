@@ -341,6 +341,7 @@ def run_architecture_online(
     git_sha: str = "",
     wipe: bool = True,
     setup_indexes: bool = True,
+    fuzzy_entity_matching: bool = False,
 ) -> Tuple[ExperimentRun, Dict[str, Any]]:
     """
     Online cell: wipe → ingest (Transform fijo) → Infer none|ner|pattern|llm → Y Neo4j + top-k.
@@ -423,6 +424,10 @@ def run_architecture_online(
             )
         raise RuntimeError(f"inference={inference!r}: no se pudo crear InferenceService")
 
+    strategy = str(architecture.get("chunking") or "recursive").lower()
+    exec_kwargs: Dict[str, Any] = {}
+    if strategy and strategy != "recursive":
+        exec_kwargs["chunking_strategy"] = strategy
     all_chunks: List[Any] = []
     for path in paths:
         chunks = use_case.execute(
@@ -430,15 +435,30 @@ def run_architecture_online(
             chunk_size=chunk_size,
             chunk_overlap=overlap,
             clean_text=True,
+            **exec_kwargs,
         )
         all_chunks.extend(chunks or [])
     ingest_s = time.perf_counter() - t_ing
+
+    # --- overlay opcional (comunidad / dominio / procedural) ---
+    # Post-ingesta, Capa 0/1: no reemplaza inference ni re-ingiere nada.
+    t_ov = time.perf_counter()
+    overlay_level = str(architecture.get("overlay_level") or "entity_only").lower()
+    overlay_stats: Dict[str, Any] = {}
+    if overlay_level != "entity_only":
+        from ungraph.evaluation.pattern_overlays import apply_overlay_level
+
+        domain_dir = paths[0].resolve().parent.parent
+        overlay_stats = apply_overlay_level(
+            overlay_level, domain_dir=domain_dir, corpus_paths=paths, database=db
+        )
+    overlay_s = time.perf_counter() - t_ov
 
     # --- transform Y from Neo4j ---
     t_tr = time.perf_counter()
     driver = graph_session()
     try:
-        transform = evaluate_gold_against_neo4j(driver, gold, database=db)
+        transform = evaluate_gold_against_neo4j(driver, gold, database=db, fuzzy=fuzzy_entity_matching)
     finally:
         pass  # shared driver lifecycle via graph_session
     transform_s = time.perf_counter() - t_tr
@@ -495,6 +515,7 @@ def run_architecture_online(
         "latency_s": round(total_s, 4),
         "latency_wipe_s": round(wipe_s, 4),
         "latency_ingest_s": round(ingest_s, 4),
+        "latency_overlay_s": round(overlay_s, 4),
         "latency_transform_s": round(transform_s, 4),
         "latency_reasoning_s": round(reasoning_s, 4),
         "latency_rag_s": round(rag_s, 4),
@@ -507,6 +528,7 @@ def run_architecture_online(
         "inference": inference,
         "rag": rag,
         "top_k": top_k,
+        "overlay_level": overlay_level,
         "mode": "online",
     }
     card = build_scorecard(
@@ -526,6 +548,10 @@ def run_architecture_online(
         corpus_paths=[str(p) for p in paths],
         design_id=design_id,
         design_row_id=str(design_row_id or architecture.get("design_row_id") or ""),
-        notes="online H_I domain pipeline (Neo4j + spaCy|none)",
+        notes=(
+            f"online H_I domain pipeline (Neo4j + spaCy|none); "
+            f"overlay_level={overlay_level}; "
+            f"overlay_stats={json.dumps(overlay_stats, default=str, ensure_ascii=False)}"
+        ),
     )
     return run, run.to_doe_row()

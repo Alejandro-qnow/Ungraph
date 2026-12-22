@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from ungraph.evaluation.experiment_run import ExperimentRun, rank_experiment_runs_by_relevancy
+from ungraph.evaluation.experiment_run import (
+    ExperimentRun,
+    rank_experiment_runs_by_relevancy,
+)
 from ungraph.evaluation.graph_structural_stats import (
     GraphStructuralStats,
     diff_structural_stats,
@@ -68,9 +71,7 @@ def test_rank_experiment_runs_by_relevancy():
             {"contextual_relevancy": {"score": 0.5}},
         ]
     )
-    mid = ExperimentRun(
-        retrieval_metrics=[{"contextual_relevancy": {"score": 0.7}}]
-    )
+    mid = ExperimentRun(retrieval_metrics=[{"contextual_relevancy": {"score": 0.7}}])
     ranked = rank_experiment_runs_by_relevancy([bad, good, mid])
     assert ranked[0][1] is good
     assert ranked[-1][1] is bad

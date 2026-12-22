@@ -141,7 +141,7 @@ chunks = ungraph.ingest_document(
 )
 ```
 
-`quality_score` es heurística del recomendador, no scorecard experimental (PRODUCT [§5](../product/PRODUCT.md)).
+`quality_score` es heurística del recomendador, no scorecard experimental.
 
 ## Pipeline mínimo
 
@@ -171,7 +171,7 @@ for r in results:
 | | |
 |--|--|
 | **is** | Ingesta léxica + búsqueda text/vector/hybrid vía API pública en `main` |
-| **will be** | Depuración EVI, creencias first-class, validación PRODUCT §5 — ver [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), [`../product/PRODUCT.md`](../product/PRODUCT.md) |
+| **will be** | Depuración EVI, creencias first-class, validación externa reproducible |
 
 ## Solución de problemas
 

@@ -87,7 +87,3 @@ facts = service_es.infer_facts(chunk)
 - Los modelos grandes (`*_lg`) proporcionan mayor precisión pero requieren más memoria
 - Si spaCy no está instalado, el pipeline funcionará sin fase Inference (solo ET)
 
-
-
-
-

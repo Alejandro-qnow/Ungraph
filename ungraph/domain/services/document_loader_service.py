@@ -20,6 +20,7 @@ class DocumentLoaderService(ABC):
     - Texto plano (.txt)
     - Word (.doc, .docx)
     - PDF (.pdf) usando langchain-docling (IBM Docling)
+    - Notebook Jupyter (.ipynb): una celda = un Document
     - Audio (.mp3, .wav, .ogg) (futuro - lejano)
     - Video (.mp4, .avi, .mkv) (futuro - lejano)
     - Imagen (.jpg, .png, .gif) (futuro)

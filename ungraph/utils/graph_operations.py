@@ -79,9 +79,22 @@ def extract_document_structure(
     source_parent_uids: Optional[Sequence[str]] = None,
     doi_norm: Optional[str] = None,
     primary_parent_uid: Optional[str] = None,
+    saber_id: Optional[str] = None,
+    extra_properties: Optional[dict] = None,
+    chunk_properties: Optional[dict] = None,
+    file_properties: Optional[dict] = None,
 ):
     """
     Extrae y persiste la estructura FILE-PAGE-CHUNK en Neo4j.
+
+    ``saber_id`` (opcional): ``File`` y ``Page`` se identifican por ``(filename, saberId)``
+    en vez de solo ``filename``, y File/Page/Chunk quedan con ``saberId``. Sin él, el
+    MERGE es el de siempre (global por nombre).
+    ``extra_properties`` (opcional, ya validadas): se añaden con ``SET n += $props`` a
+    File, Page y Chunk.
+    ``chunk_properties`` (opcional, escalares): ``SET p += $chunk_props, c += $chunk_props``
+    en Page y Chunk (no File), p. ej. metadatos de celda de un notebook.
+    ``file_properties`` (opcional, escalares): ``SET f += $file_props`` solo en File.
     
     Esta función implementa el patrón básico de estructura del grafo:
     File -[:CONTAINS]-> Page -[:HAS_CHUNK]-> Chunk
@@ -169,6 +182,23 @@ def extract_document_structure(
                 MERGE (p)-[:HAS_CHUNK]->(c)
 
             """
+        props = dict(extra_properties or {})
+        query = _scope_document_structure_query(
+            query,
+            scoped=saber_id is not None,
+            with_props=bool(props),
+            with_chunk_props=bool(chunk_properties),
+            with_file_props=bool(file_properties),
+        )
+        scope_params = {}
+        if saber_id is not None:
+            scope_params["saber_id"] = saber_id
+        if props:
+            scope_params["props"] = props
+        if chunk_properties:
+            scope_params["chunk_props"] = dict(chunk_properties)
+        if file_properties:
+            scope_params["file_props"] = dict(file_properties)
         result = tx.run(
             query,
             filename=filename,
@@ -184,12 +214,51 @@ def extract_document_structure(
             source_parent_uids=parent_list,
             doi_norm=doi_norm,
             primary_parent_uid=primary_parent_uid,
+            **scope_params,
         )
         return result
     except ClientError as e:
         logger.error("Database error", exc_info=True)
         tx.rollback()
         raise
+
+
+def _scope_document_structure_query(
+    query: str,
+    *,
+    scoped: bool,
+    with_props: bool,
+    with_chunk_props: bool = False,
+    with_file_props: bool = False,
+) -> str:
+    """Deriva la variante con saber/propiedades del query FILE-PAGE-CHUNK legacy.
+
+    Sin ámbito ni propiedades devuelve ``query`` intacto (comportamiento 0.1.6).
+    """
+    if not (scoped or with_props or with_chunk_props or with_file_props):
+        return query
+    out = query
+    if scoped:
+        file_old = "MERGE (f:File {filename: $filename})"
+        page_old = "MERGE (p:Page {filename: $filename, page_number: toInteger($page_number)})"
+        if file_old not in out or page_old not in out:  # pragma: no cover - guard de refactor
+            raise RuntimeError("FILE_PAGE_CHUNK query changed; update the saber scoping")
+        out = out.replace(file_old, "MERGE (f:File {filename: $filename, saberId: $saber_id})")
+        out = out.replace(
+            page_old,
+            "MERGE (p:Page {filename: $filename, page_number: toInteger($page_number), "
+            "saberId: $saber_id})",
+        )
+    tail = []
+    if scoped:
+        tail.append("SET c.saberId = $saber_id")
+    if with_props:
+        tail.append("SET f += $props, p += $props, c += $props")
+    if with_chunk_props:
+        tail.append("SET p += $chunk_props, c += $chunk_props")
+    if with_file_props:
+        tail.append("SET f += $file_props")
+    return out.rstrip() + "\n" + "\n".join(tail) + "\n"
 
 
 def merge_retrieval_context_view(

@@ -51,7 +51,9 @@ def test_ontology_profile_resolve_uris_case_insensitive():
 def test_llm_inference_enriches_ontology_uris_with_profile():
     from unittest.mock import patch
 
-    from ungraph.infrastructure.services.llm_inference_service import LLMInferenceService
+    from ungraph.infrastructure.services.llm_inference_service import (
+        LLMInferenceService,
+    )
 
     class _N:
         __slots__ = ("id", "type")
@@ -112,7 +114,9 @@ def test_llm_inference_single_process_response_per_chunk():
     """extract_entities + extract_relations para el mismo chunk: un solo process_response."""
     from unittest.mock import patch
 
-    from ungraph.infrastructure.services.llm_inference_service import LLMInferenceService
+    from ungraph.infrastructure.services.llm_inference_service import (
+        LLMInferenceService,
+    )
 
     class _N:
         __slots__ = ("id", "type")
@@ -168,7 +172,9 @@ def test_llm_infer_facts_with_entities_skips_second_graph_load():
     """infer_facts(chunk, entities=...) no vuelve a pedir GraphDocument al grafo."""
     from unittest.mock import patch
 
-    from ungraph.infrastructure.services.llm_inference_service import LLMInferenceService
+    from ungraph.infrastructure.services.llm_inference_service import (
+        LLMInferenceService,
+    )
 
     class _N:
         __slots__ = ("id", "type")

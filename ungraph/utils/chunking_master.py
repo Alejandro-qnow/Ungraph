@@ -44,6 +44,7 @@ class DocumentType(Enum):
     MARKDOWN = "markdown"
     HTML = "html"
     PYTHON = "python"
+    NOTEBOOK = "notebook"
     CODE = "code"
     NARRATIVE = "narrative"
     TECHNICAL = "technical"
@@ -114,6 +115,10 @@ class DocumentAnalyzer:
                 return DocumentType.HTML
             elif ext == '.py':
                 return DocumentType.PYTHON
+            elif ext == '.ipynb':
+                # Cada celda llega como Document propio (ver loader); se trata como texto
+                # con recursivo: no se fuerza python_code porque una página puede ser markdown.
+                return DocumentType.NOTEBOOK
         
         # Detectar por contenido
         # Markdown
@@ -460,6 +465,9 @@ class ChunkingMaster:
             candidates.append(ChunkingStrategy.HTML_HEADER)
             candidates.append(ChunkingStrategy.RECURSIVE)
         
+        elif doc_type == DocumentType.NOTEBOOK:
+            candidates.append(ChunkingStrategy.RECURSIVE)
+
         elif doc_type == DocumentType.PYTHON:
             candidates.append(ChunkingStrategy.PYTHON_CODE)
             candidates.append(ChunkingStrategy.LANGUAGE_SPECIFIC)

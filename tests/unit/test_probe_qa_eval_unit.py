@@ -45,5 +45,10 @@ def test_long_answer_requires_exact_phrase():
     # token AND would match loosely; long answers must not
     assert not answer_contained(
         phrase,
-        ["Cypher is used", "graphs express structure", "traversals exist", "concisely written"],
+        [
+            "Cypher is used",
+            "graphs express structure",
+            "traversals exist",
+            "concisely written",
+        ],
     )
