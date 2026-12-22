@@ -116,7 +116,7 @@ ungraph.delete_saber("saber-42")      # todo lo que el saber creó; devuelve con
 | `list_saber_documents(saber_id)` | `{logical_name: sha256}` del catálogo del saber. |
 
 Limitaciones: el ámbito por saber solo funciona con el patrón `FILE_PAGE_CHUNK` (con otro
-patrón, `ValueError`). `ingest_tabular` todavía no acepta saber (ver `RELEASE_NOTES.md`).
+patrón, `ValueError`). `ingest_tabular` todavía no acepta saber (ver "Known limitations" en `CHANGELOG.md`).
 
 ---
 

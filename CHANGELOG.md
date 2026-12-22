@@ -6,7 +6,7 @@ Todos los cambios relevantes de `ungraph` se anotan aquí. El formato sigue
 menor (`0.2.0`) trae funcionalidad nueva y puede ajustar APIs marcadas como
 experimentales; una versión de parche (`0.2.1`) solo corrige errores.
 
-Las notas anteriores a 0.1.6 viven en `RELEASE_NOTES.md` y `CHANGELOG_v0.1.5.md`.
+Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de git de `RELEASE_NOTES.md`.
 
 ## [0.2.1] - 2026-12-22
 
