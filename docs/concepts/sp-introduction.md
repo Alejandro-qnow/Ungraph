@@ -10,7 +10,7 @@ Convertir texto no estructurado en un grafo consultable no basta para llamar al 
 
 ## Theory
 
-Ungraph se ancla en la espina ETI validada como principio organizador moderno cuando Inference no se reduce a “correr un NER” y se admite depuración continua (whitepaper RQ1; NELL/DeepDive I01–I02). Tres lecturas que no deben confundirse:
+Ungraph se ancla en la espina ETI validada como principio organizador moderno cuando Inference no se reduce a “correr un NER” y se admite depuración continua (NELL/DeepDive I01–I02). Tres lecturas que no deben confundirse:
 
 | Lectura | Qué es | Qué no es |
 |---------|--------|-----------|
@@ -23,7 +23,7 @@ Ungraph se ancla en la espina ETI validada como principio organizador moderno cu
 | | |
 |--|--|
 | **is** | Librería Python; ETI modular; patrones de grafo; persistencia Neo4j; búsqueda text/vector/hybrid; Infer enchufable (`ner`/`pattern`/`gliner`/+LLM); ingesta por saber; scorecards experimentales |
-| **will be** | Beliefs first-class, EVI, promoción bronze→gold, MCP/IDE tools como Interface — ver producto/visión y Open claims en research |
+| **will be** | Beliefs first-class, EVI, promoción bronze→gold, MCP/IDE tools como Interface |
 
 ## In Ungraph
 

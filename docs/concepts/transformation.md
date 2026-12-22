@@ -6,7 +6,7 @@ Audiencia: research / developer. Espina: [`eti-spine.md`](eti-spine.md).
 
 ## Motivation
 
-Tras adquirir evidencia, el cuello de botella epistémico suele ser la **representación**: qué unidades se pasan al razonador, con qué vecindad y qué geometría. Chunking, embeddings y topología léxica no son detalles de ingeniería inocuos; la literatura de RAG y chunking muestra sensibilidad empírica fuerte (I18; estudios de chunking/embedding en el whitepaper E15–E16).
+Tras adquirir evidencia, el cuello de botella epistémico suele ser la **representación**: qué unidades se pasan al razonador, con qué vecindad y qué geometría. Chunking, embeddings y topología léxica no son detalles de ingeniería inocuos; la literatura de RAG y chunking muestra sensibilidad empírica fuerte (I18; estudios de chunking/embedding en el ).
 
 Queremos transformar datos brutos en formas donde se pueda *medir* si hay más **dato**, más **información** usable para una tarea, o más **conocimiento** candidato — y cuánta **complejidad** carga cada corte. Sin eso, Infer y retrieval mezclan fracaso de representación con fracaso de razonamiento.
 
@@ -34,7 +34,7 @@ No son ontologías rígidas; son **capas de pregunta medible**:
 | **Conocimiento (candidato)** | ¿Hay beliefs/facts anclados con evidencia? | `entity_recall`, `relation_pair_recall`, `evidence_coverage` |
 | **Complejidad** | ¿Qué tan “difícil/inferible” es el corte? | Proxies futuros (embeddings, topología); **will be** |
 
-**Featurización** aquí = evolución del dato hacia un estado usable por Infer o por retrieval (chunks + vectores + topología), no un feature store genérico. DeepDive trata features/evidence como entrada a inferencia probabilística (E1); Ungraph expone el corte Transform como superficie experimental (chunking y patrón como factores).
+**Featurización** aquí = evolución del dato hacia un estado usable por Infer o por retrieval (chunks + vectores + topología), no un feature store genérico. DeepDive trata features/evidence como entrada a inferencia probabilística; Ungraph expone el corte Transform como superficie experimental (chunking y patrón como factores).
 
 ### is vs will be
 

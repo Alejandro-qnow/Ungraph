@@ -25,13 +25,13 @@ Abstraer Infer ≠ generalizar el diseño de inferir.
 | **GDS / predictiva sobre grafo** | Sobre topología ya materializada | Link prediction, centralidad, embeddings de grafo | GraphRAG surveys; analítica Neo4j |
 | **Topológica determinista** | Razonamiento por recorrido/estructura | Expansión por aristas tipadas, cierres, paths como prueba | Contrast with retrieval-only GraphRAG |
 | **Multiagente / abducción** | Roles conversacionales | Propose/critique/novelty; preguntas → hipótesis | SciAgents (I10); HypoAgent (I11) |
-| **Refinamiento continuo** | No one-shot | Confidence propagation, edit/delete de claims | NELL (I01); GraphRefine (I07); E19 |
+| **Refinamiento continuo** | No one-shot | Confidence propagation, edit/delete de claims | NELL (I01); GraphRefine (I07) |
 
 Los internos (tokens, hops, temperatura, autocritica) son **covariables** de coste/explicación; no mueven la portería de las Y de capa B.
 
 ### Lógica proposicional / solvers
 
-El patrón Logic-LM/LINC separa *formular* (LLM u otro frontal) de *inferir* (solver/prover). En ETI eso cabe en el slot como familia simbólica o híbrida: el artefacto sigue siendo facts/relations anclados (o un veredicto de consistencia con provenance). **will be** respecto a producción Ungraph; el encaje epistémico ya está en el whitepaper (E20–E22).
+El patrón Logic-LM/LINC separa *formular* (LLM u otro frontal) de *inferir* (solver/prover). En ETI eso cabe en el slot como familia simbólica o híbrida: el artefacto sigue siendo facts/relations anclados (o un veredicto de consistencia con provenance). **will be** respecto a producción Ungraph.
 
 ### Graph Data Science y topología
 

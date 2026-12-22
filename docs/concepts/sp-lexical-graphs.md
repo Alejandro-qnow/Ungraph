@@ -22,7 +22,7 @@ El riesgo epistémico es doble: (1) llamar “knowledge graph” a una topologí
 | Rol epistémico | Evidencia segmentada + linaje (I14 PROV-O) | Semántica léxica | Creencias / hechos candidatos |
 | Consumidor típico | Retrieval GraphRAG (I04) | NLP clásico | Inferencia / depuración (I01) |
 
-Anclas: whitepaper §3.1 (E6–E8); matriz I04, I05, I14, I18. No inventar resultados de benchmark en esta página.
+No inventar resultados de benchmark en esta página.
 
 ### is vs will be
 

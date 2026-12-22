@@ -10,7 +10,7 @@ Una base de grafos eficiente no produce por sí sola ingeniería de conocimiento
 
 ## Theory
 
-En pipelines IE→store (whitepaper E5), el grafo suele ser el *Load* final: menciones tipadas sin ciclo de creencia. En GraphRAG (I04), Neo4j (u otro store) indexa chunks/entidades/comunidades para retrieve. En KBC (DeepDive/NELL, I01–I02), el store sostiene hipótesis con scores y re-ingesta. Ungraph adopta Neo4j en el rol **borrow** de persistencia + recuperación, y **contrast** respecto a tratar el schema como conocimiento ya depurado.
+En pipelines IE→store, el grafo suele ser el *Load* final: menciones tipadas sin ciclo de creencia. En GraphRAG (I04), Neo4j (u otro store) indexa chunks/entidades/comunidades para retrieve. En KBC (DeepDive/NELL, I01–I02), el store sostiene hipótesis con scores y re-ingesta. Ungraph adopta Neo4j en el rol **borrow** de persistencia + recuperación, y **contrast** respecto a tratar el schema como conocimiento ya depurado.
 
 | Rol Neo4j | Capa ETI / Interface | Nota |
 |-----------|----------------------|------|
@@ -31,7 +31,7 @@ Provenance parcial hacia PROV-O (I14): ampliar linaje es trayectoria, no hecho m
 ## In Ungraph
 
 - Capas de software: repositorios Neo4j en **infrastructure**; puertos en **domain** ([`sp-clean-architecture.md`](sp-clean-architecture.md), [`../concepts/sp-architecture.md`](../concepts/sp-architecture.md)).
-- Qué se mide en grafo anclado: `entity_recall`, `relation_pair_recall`, `evidence_coverage` — ver plan/benchmark, no esta página.
+- Qué se mide en grafo anclado: `entity_recall`, `relation_pair_recall`, `evidence_coverage` (métricas de `ungraph.evaluation`).
 - Cómo crear índices o lanzar búsquedas: [`../guides/sp-quickstart.md`](../guides/sp-quickstart.md), [`../guides/search.md`](../guides/search.md), [`../api/`](../api/sp-public-api.md).
 - GraphRAG como consumidor: [`sp-graphrag.md`](sp-graphrag.md).
 

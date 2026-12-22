@@ -24,7 +24,7 @@ GraphRAG consume esa topología (I04–I05); no la define. Confundir “patrón 
 | **Patrón léxico** (p. ej. File–Page–Chunk) | Topología de Transform + provenance | Knowledge graph de hechos |
 | **Patrón de búsqueda** | Interface GraphRAG sobre el store | Sustituto de creencias depuradas |
 
-Linaje: esquemas tipados en KBC / DeepDive (features → creencias; whitepaper E1); catálogos GraphRAG como *consumidores* de forma (I05); PROV-O (I14) para linaje cuando el patrón fija File/Page/Chunk. Ontology learning (I17) puede *sugerir* patrones — trayectoria, no hecho.
+Linaje: esquemas tipados en KBC / DeepDive (features → creencias); catálogos GraphRAG como *consumidores* de forma (I05); PROV-O (I14) para linaje cuando el patrón fija File/Page/Chunk. Ontology learning (I17) puede *sugerir* patrones — trayectoria, no hecho.
 
 ### is vs will be
 

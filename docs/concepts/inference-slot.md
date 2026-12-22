@@ -12,7 +12,7 @@ Abstraer Infer ≠ generalizar el diseño de inferir. El slot fija *qué* se emi
 
 ## Theory
 
-En KBC clásico (DeepDive, NELL) lo medible no es el parser interno sino la **creencia calibrada** o el candidato con confianza y linaje (I01, I02; whitepaper E1–E2, E18). En pipelines LLM modernos, extract → aggregate → resolve (KGGen, I19) solo es comparable si el artefacto intermedio es estable. El patrón Logic-LM / LINC (I08) separa *formular* de *inferir*: el contrato del slot es el punto donde esas familias vuelven a hablar el mismo idioma (Entity / Relation / Fact + provenance).
+En KBC clásico (DeepDive, NELL) lo medible no es el parser interno sino la **creencia calibrada** o el candidato con confianza y linaje (I01, I02). En pipelines LLM modernos, extract → aggregate → resolve (KGGen, I19) solo es comparable si el artefacto intermedio es estable. El patrón Logic-LM / LINC (I08) separa *formular* de *inferir*: el contrato del slot es el punto donde esas familias vuelven a hablar el mismo idioma (Entity / Relation / Fact + provenance).
 
 **Regla:** los internos (tokens, temperatura, hops, autocritica) son **covariables**; no mueven la portería de las Y de capa B (`entity_recall`, `relation_pair_recall`, `evidence_coverage`, `answer_correctness` @ top-k).
 

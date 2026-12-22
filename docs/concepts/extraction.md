@@ -19,15 +19,15 @@ Taxonomía viva (no exhaustiva). Cada familia se distingue por *señal*, *unidad
 | Familia | Señal / supuesto | Unidad típica | Linaje |
 |---------|------------------|---------------|--------|
 | **Loaders / I/O de documento** | Bytes → texto o árbol de documento | Documento, páginas, bloques | Pipelines IE Neo4j; ETL “Extract” clásico |
-| **Estructura / layout** | DOM, tablas, secciones, posiciones | Celdas, captions, regiones | Fonduer multimodal KBC (I03, E17) |
+| **Estructura / layout** | DOM, tablas, secciones, posiciones | Celdas, captions, regiones | Fonduer multimodal KBC (I03) |
 | **Segmentación lingüística ligera** | Oraciones, tokens, spans sin tipar como entidades de dominio | Spans, oraciones | Preproceso hacia IE |
 | **IE superficial (menciones)** | Texto tipado como entidades/menciones *antes* del slot Infer formal | Menciones candidatas | NELL/IE clásico — a menudo solapa con Inference; en Ungraph el slot Infer es el contrato medible |
 | **Multimodal / visión** | Imagen + texto alineado | Regiones + OCR/caption | Fonduer; trayectoria vision embeddings (I03) |
-| **Ingesta continua / never-ending** | Stream de fuentes con re-extracción | Evidencia versionada en el tiempo | NELL (I01, E18) |
+| **Ingesta continua / never-ending** | Stream de fuentes con re-extracción | Evidencia versionada en el tiempo | NELL (I01) |
 
 **Regla de distinción:** dos extractores son *sistemáticamente diferentes* si (a) cambian la distribución de unidades de evidencia a igual corpus, y (b) eso puede alterar Y aguas abajo (Transform o Infer) bajo protocolo controlado — no solo el formato de archivo.
 
-Extract en el whitepaper: *load and surface signals from sources* (docs, HTML, rich layouts, optional multimodal). No incluye por sí solo la calibración de creencias (eso es Inference + depuración).
+Extract: *load and surface signals from sources* (docs, HTML, rich layouts, optional multimodal). No incluye por sí solo la calibración de creencias (eso es Inference + depuración).
 
 ### is vs will be
 

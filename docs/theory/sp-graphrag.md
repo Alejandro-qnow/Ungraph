@@ -21,7 +21,7 @@ La literatura distingue spines distintos:
 
 **Lexical graph** (File–Page–Chunk) es representación de Transform para provenance y expansión. **Knowledge graph** (entidades/relaciones tipadas) es salida de Inference. Ambos pueden alimentar patrones GraphRAG; ninguno es “GraphRAG” por sí solo.
 
-Anclas: whitepaper §3.1 (E6–E8), matriz I04–I05. No inventar resultados de benchmark aquí.
+No inventar resultados de benchmark aquí.
 
 ### is vs will be
 

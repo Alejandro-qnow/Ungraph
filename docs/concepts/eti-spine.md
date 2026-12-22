@@ -22,9 +22,9 @@ GraphRAG, búsqueda y MCP son **consumidores** del almacén epistémico (capa de
 | **Transform** | Normalizar a representaciones reutilizables (limpieza, chunks, embeddings, topología léxica) | Solo featurización opaca hacia un modelo |
 | **Inference** | Proponer y/o verificar conocimiento estructurado (entidades, hechos, hipótesis, consecuencias, refinamiento) | Un solo motor NER/LLM ni *Load* de ETL |
 
-La literatura reinventa esta tríada con otros nombres. En DeepDive, la evidencia/features alimenta inferencia probabilística hacia creencias calibradas (Shin et al. / línea DeepDive; whitepaper E1). NELL mantiene creencias con confianza en un ciclo nunca-ending (I01, E18). GraphRAG enfatiza Extract+Transform(index) y deja gran parte del “razonar” en query-time (Edge et al. 2024; I04) — útil como interfaz, insuficiente como ciclo de creencias revisables.
+La literatura reinventa esta tríada con otros nombres. En DeepDive, la evidencia/features alimenta inferencia probabilística hacia creencias calibradas (Shin et al. / línea DeepDive). NELL mantiene creencias con confianza en un ciclo nunca-ending (I01). GraphRAG enfatiza Extract+Transform(index) y deja gran parte del “razonar” en query-time (Edge et al. 2024; I04) — útil como interfaz, insuficiente como ciclo de creencias revisables.
 
-**Síntesis (RQ1 del whitepaper):** ETI sigue siendo un principio organizador moderno *si* Inference no se reduce a una llamada `extract_entities`, y si se admite un bucle de **depuración** (confianza, provenance, promoción bronze→gold) como continuo, no one-shot.
+**Síntesis:** ETI sigue siendo un principio organizador moderno *si* Inference no se reduce a una llamada `extract_entities`, y si se admite un bucle de **depuración** (confianza, provenance, promoción bronze→gold) como continuo, no one-shot.
 
 ### Capas (no un megafactorial)
 
@@ -53,9 +53,9 @@ Las métricas de calidad miden artefactos y top-k recuperado; no sustituyen el c
 
 Rutas de código solo como *probe*: `InferenceService` en dominio; orquestación de ingesta; `ungraph/evaluation/` (ExperimentRun, DomainScorecard, doe_bridge).
 
-Orden de lectura epistémico → justificativo → falseable → medido:
+Orden de lectura:
 
 1. Esta página (espina)
 2. Extracción / Transformación / Inferencia (argumento por fase)
-3. Open claims + plan/benchmark (protocolo)
-4. Scorecards / reports versionados (evidencia)
+3. [Alcance y límites](sp-scope.md)
+4. [API pública](../api/sp-public-api.md)
