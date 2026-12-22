@@ -12,8 +12,10 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
 3. **Relaciones tipadas** con un ``RelationExtractor`` intercambiable: síncrono (una
    función, p. ej. un LLM) o diferido (``DeferredRelationExtractor``: encola la tarea
    para un agente externo y la ingesta sigue sin esperar).
-4. **Inversas por esquema**: si el esquema declara tipos inversos o simétricos, cada
-   relación aceptada agrega su inversa (regla determinista, sin costo).
+4. **Reglas de cadena e inversas por esquema** (deterministas, sin costo): las reglas
+   ``(r1, r2, r3)`` del esquema derivan hechos nuevos (p. ej. ubicación transitiva) y,
+   si el esquema declara tipos inversos o simétricos, cada relación aceptada agrega su
+   inversa.
 5. **Verificación determinista** (``verify_relations``): sin evidencia literal en el
    texto o con un tipo no permitido, la relación es ``Invalid``; si sus dos extremos son
    candidatos y aparecen en la evidencia, ``Curated``; el resto queda ``Extracted``
@@ -23,7 +25,6 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
@@ -34,6 +35,7 @@ from ungraph.domain.entities.fact import Fact
 from ungraph.domain.entities.relation import Relation
 from ungraph.domain.services.inference_service import InferenceService
 from ungraph.domain.value_objects.text_normalization import (
+    evidence_fragments,
     normalize_mention,
     normalize_relation_type,
 )
@@ -52,8 +54,6 @@ CURATED = "Curated"
 EXTRACTED = "Extracted"
 INVALID = "Invalid"
 
-# fragmentos de evidencia no contiguos: "frase uno ... frase dos" o "frase uno | frase dos"
-_EVIDENCE_SPLIT = re.compile(r"\s*(?:\.\.\.|…|\|)\s*")
 
 
 class RelationExtractor(Protocol):
@@ -119,10 +119,6 @@ class VerifiedRelation:
     reasons: Tuple[str, ...]
 
 
-def _evidence_fragments(evidence: str) -> List[str]:
-    return [f for f in (normalize_mention(x) for x in _EVIDENCE_SPLIT.split(evidence or "")) if f]
-
-
 def verify_relations(
     text: str,
     candidates: Sequence[CandidateEntity],
@@ -154,7 +150,7 @@ def verify_relations(
         if missing:
             out.append(VerifiedRelation(rel, INVALID, ("extremo ausente del texto",)))
             continue
-        fragments = _evidence_fragments(rel.evidence)
+        fragments = evidence_fragments(rel.evidence)
         if fragments and not all(f in text_n for f in fragments):
             out.append(VerifiedRelation(rel, INVALID, ("evidencia que no está en el texto",)))
             continue
@@ -182,6 +178,8 @@ class HybridInferenceService(InferenceService):
         keep_invalid: bool = False,
         default_confidence: float = 0.7,
         complete_inverse_relations: bool = True,
+        apply_chain_rules: bool = True,
+        max_chain_iterations: int = 5,
     ) -> None:
         if not entity_extractors:
             raise ValueError("HybridInferenceService necesita al menos un extractor de entidades")
@@ -192,6 +190,8 @@ class HybridInferenceService(InferenceService):
         self.keep_invalid = keep_invalid
         self.default_confidence = default_confidence
         self.complete_inverse_relations = complete_inverse_relations
+        self.apply_chain_rules = apply_chain_rules
+        self.max_chain_iterations = max_chain_iterations
         self.stats: Dict[str, int] = {"chunks": 0, "escalated": 0, "deferred": 0}
 
     # -- escalones 0-1: entidades ---------------------------------------------
@@ -262,6 +262,8 @@ class HybridInferenceService(InferenceService):
         by_name = {normalize_mention(e.name): e for e in entities}
         relations: List[Relation] = []
         verified = verify_relations(chunk.page_content, candidates, submitted, self.schema)
+        if self.apply_chain_rules and (self.schema.chains or self.schema.implies):
+            verified = self._with_chains(verified)
         if self.complete_inverse_relations and self.schema.inverses:
             verified = self._with_inverses(verified)
         for v in verified:
@@ -286,6 +288,60 @@ class HybridInferenceService(InferenceService):
                 )
             )
         return relations
+
+    def _with_chains(self, verified: List[VerifiedRelation]) -> List[VerifiedRelation]:
+        """Aplica implicaciones y reglas de cadena del esquema hasta un punto fijo (o
+        ``max_chain_iterations``). Un hecho derivado lleva la evidencia de sus premisas y
+        el estado más débil de ellas; no se derivan hechos con cabeza igual a cola."""
+        assert self.schema is not None
+        rules = [
+            (normalize_relation_type(a), normalize_relation_type(b), c) for a, b, c in self.schema.chains
+        ]
+        implies = {normalize_relation_type(k): list(v) for k, v in self.schema.implies.items()}
+
+        def key(r: SubmittedRelation) -> Tuple[str, str, str]:
+            return (normalize_mention(r.head), normalize_relation_type(r.type), normalize_mention(r.tail))
+
+        out = list(verified)
+        seen = {key(v.relation) for v in out}
+        for _ in range(self.max_chain_iterations):
+            valid = [v for v in out if v.state != INVALID]
+            by_head: Dict[Tuple[str, str], List[VerifiedRelation]] = {}
+            for v in valid:
+                by_head.setdefault(
+                    (normalize_mention(v.relation.head), normalize_relation_type(v.relation.type)), []
+                ).append(v)
+            new: List[VerifiedRelation] = []
+            for v in valid:
+                r = v.relation
+                for target in implies.get(normalize_relation_type(r.type), []):
+                    derived = SubmittedRelation(r.head, target, r.tail, r.evidence, r.confidence)
+                    k = key(derived)
+                    if k not in seen:
+                        seen.add(k)
+                        new.append(VerifiedRelation(derived, v.state, v.reasons + ("implicación",)))
+            for first in valid:
+                r1 = first.relation
+                for t1, t2, t3 in rules:
+                    if normalize_relation_type(r1.type) != t1:
+                        continue
+                    for second in by_head.get((normalize_mention(r1.tail), t2), []):
+                        r2 = second.relation
+                        derived = SubmittedRelation(
+                            r1.head, t3, r2.tail,
+                            " ... ".join(e for e in (r1.evidence, r2.evidence) if e),
+                            min(c for c in (r1.confidence, r2.confidence, 1.0) if c is not None),
+                        )
+                        k = key(derived)
+                        if k[0] == k[2] or k in seen:
+                            continue
+                        seen.add(k)
+                        state = CURATED if first.state == second.state == CURATED else EXTRACTED
+                        new.append(VerifiedRelation(derived, state, ("cadena",)))
+            if not new:
+                break
+            out.extend(new)
+        return out
 
     def _with_inverses(self, verified: List[VerifiedRelation]) -> List[VerifiedRelation]:
         """Agrega la inversa de cada relación no inválida; hereda su estado de verificación."""

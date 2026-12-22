@@ -35,3 +35,19 @@ def normalize_relation_type(text: str) -> str:
     s = unicodedata.normalize("NFKC", text or "").lower()
     s = re.sub(r"[_\-/]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
+
+# fragmentos de evidencia no contiguos: "frase uno ... frase dos" o "frase uno | frase dos"
+_EVIDENCE_SPLIT = re.compile(r"\s*(?:\.\.\.|…|\|)\s*")
+
+
+def evidence_fragments(evidence: str) -> list:
+    """Fragmentos normalizados de una evidencia que puede juntar frases no contiguas."""
+    return [f for f in (normalize_mention(x) for x in _EVIDENCE_SPLIT.split(evidence or "")) if f]
+
+
+def evidence_in_text(evidence: str, text: str) -> bool:
+    """True si todos los fragmentos de ``evidence`` están literalmente en ``text``."""
+    fragments = evidence_fragments(evidence)
+    text_n = normalize_mention(text)
+    return bool(fragments) and all(f in text_n for f in fragments)

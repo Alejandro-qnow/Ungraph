@@ -32,7 +32,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Sequence
+from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
 PENDING = "pending"
 DONE = "done"
@@ -60,6 +60,11 @@ class RelationSchema:
     # tipo -> tipo inverso (p. ej. "part of" -> "has part"); un tipo simétrico apunta a sí
     # mismo. Con esto el agente no necesita enviar las inversas: se completan solas.
     inverses: Dict[str, str] = field(default_factory=dict)
+    # reglas de cadena (r1, r2, r3): A -r1-> B y B -r2-> C implican A -r3-> C
+    # (p. ej. "located in" transitivo, o "located in" + "country" -> "country").
+    chains: Sequence[Tuple[str, str, str]] = ()
+    # implicaciones (rdfs:subPropertyOf): A -r1-> B implica A -r2-> B para cada r2
+    implies: Dict[str, Sequence[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -189,6 +194,8 @@ class JsonlRelationTaskQueue:
     def register_schema(self, schema: RelationSchema) -> None:
         record = asdict(schema)
         record["relation_types"] = list(schema.relation_types)
+        record["chains"] = [list(c) for c in schema.chains]
+        record["implies"] = {k: list(v) for k, v in schema.implies.items()}
         self._append("schemas", record)
 
     def get_schema(self, schema_id: str) -> RelationSchema:
@@ -202,6 +209,8 @@ class JsonlRelationTaskQueue:
             descriptions=s.get("descriptions", {}),
             instructions=s.get("instructions", ""),
             inverses=s.get("inverses", {}),
+            chains=tuple(tuple(c) for c in s.get("chains", [])),
+            implies={k: tuple(v) for k, v in s.get("implies", {}).items()},
         )
 
     # -- tareas ---------------------------------------------------------------

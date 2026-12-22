@@ -32,6 +32,8 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, 
 from ungraph.domain.entities.entity import Entity
 from ungraph.domain.entities.relation import Relation
 from ungraph.domain.value_objects.text_normalization import (  # noqa: F401 (reexport)
+    evidence_fragments,
+    evidence_in_text,
     normalize_mention,
     normalize_relation_type,
 )
@@ -220,9 +222,13 @@ def _relation_endpoint_names(rel: Relation, by_id: Mapping[str, str]) -> Tuple[s
 
 
 def _evidence_matches(evidence: str, gold_sentences: Iterable[str], *, min_overlap: float) -> bool:
-    ev = normalize_mention(evidence)
-    if not ev:
-        return False
+    """Alguno de los fragmentos de la evidencia coincide con una oración de evidencia gold
+    (contención en cualquier sentido o solapamiento de tokens >= ``min_overlap``)."""
+    gold = list(gold_sentences)
+    return any(_fragment_matches(f, gold, min_overlap=min_overlap) for f in evidence_fragments(evidence))
+
+
+def _fragment_matches(ev: str, gold_sentences: Sequence[str], *, min_overlap: float) -> bool:
     ev_tokens = set(ev.split())
     for sent in gold_sentences:
         s = normalize_mention(sent)
@@ -263,7 +269,6 @@ def relation_prf(
         h_id, t_id = (g.head, g.tail) if directed else tuple(sorted((g.head, g.tail)))
         gold_by_key.setdefault((h_id, t_id, gtype), g)
 
-    text_norm = normalize_mention(doc.text)
     stats = EvidenceStats()
     seen: Dict[Tuple[str, str, str], Optional[str]] = {}
     for rel in predicted_relations:
@@ -286,7 +291,7 @@ def relation_prf(
         stats.n_pred += 1
         if evidence:
             stats.with_evidence += 1
-            if normalize_mention(evidence) in text_norm:
+            if evidence_in_text(evidence, doc.text):
                 stats.grounded += 1
         candidates = {
             (hid, tid) if directed else tuple(sorted((hid, tid)))

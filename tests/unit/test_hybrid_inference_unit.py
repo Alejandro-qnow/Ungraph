@@ -286,3 +286,112 @@ def test_inverse_and_symmetric_completion():
         [ents], CallableRelationExtractor(fn), schema, complete_inverse_relations=False
     )
     assert len(plain.extract_relations(chunk, plain.extract_entities(chunk))) == 3
+
+
+def test_chain_rules_transitive_and_propagation():
+    schema = RelationSchema(
+        "geo",
+        ("located in", "contains", "country"),
+        inverses={"located in": "contains"},
+        chains=(
+            ("located in", "located in", "located in"),
+            ("located in", "country", "country"),
+        ),
+    )
+    text = "Westmere is in Guilderland. Guilderland is in Albany County. Albany County is in the United States."
+
+    def fn(task, s):
+        return [
+            SubmittedRelation(
+                "Westmere", "located in", "Guilderland", "Westmere is in Guilderland."
+            ),
+            SubmittedRelation(
+                "Guilderland",
+                "located in",
+                "Albany County",
+                "Guilderland is in Albany County.",
+            ),
+            SubmittedRelation(
+                "Albany County",
+                "country",
+                "United States",
+                "Albany County is in the United States.",
+                0.6,
+            ),
+        ]
+
+    names = ["Westmere", "Guilderland", "Albany County", "United States"]
+    ents = FakeExtractor([(n, "location", 0.9) for n in names])
+    svc = HybridInferenceService([ents], CallableRelationExtractor(fn), schema)
+    chunk = _chunk(text)
+    rels = svc.extract_relations(chunk, svc.extract_entities(chunk))
+    triples = {
+        (r.source_entity_name, r.relation_type, r.target_entity_name) for r in rels
+    }
+    assert ("Westmere", "located in", "Albany County") in triples
+    assert ("Westmere", "country", "United States") in triples  # dos pasos de cadena
+    assert ("Guilderland", "country", "United States") in triples
+    assert (
+        "Albany County",
+        "contains",
+        "Westmere",
+    ) in triples  # inversa de un hecho derivado
+    derived = next(
+        r
+        for r in rels
+        if (r.source_entity_name, r.target_entity_name) == ("Westmere", "United States")
+    )
+    assert derived.confidence == 0.6 and derived.curation_state == CURATED
+    assert "Westmere is in Guilderland." in derived.evidence
+    off = HybridInferenceService(
+        [ents], CallableRelationExtractor(fn), schema, apply_chain_rules=False
+    )
+    assert (
+        len(off.extract_relations(chunk, off.extract_entities(chunk))) == 3 + 2
+    )  # + 2 inversas
+
+
+def test_chain_schema_roundtrips_through_jsonl(tmp_path):
+    schema = RelationSchema("g", ("a", "b"), chains=(("a", "a", "a"),))
+    queue = JsonlRelationTaskQueue(tmp_path)
+    queue.register_schema(schema)
+    assert queue.get_schema("g").chains == (("a", "a", "a"),)
+
+
+def test_implications_feed_chains():
+    schema = RelationSchema(
+        "geo2",
+        ("located in", "country", "location"),
+        chains=(("location", "located in", "located in"),),
+        implies={"country": ("located in",)},
+    )
+    text = "The 2010 Games were held in Vancouver. Vancouver is a city of Canada."
+
+    def fn(task, s):
+        return [
+            SubmittedRelation(
+                "2010 Games",
+                "location",
+                "Vancouver",
+                "The 2010 Games were held in Vancouver.",
+            ),
+            SubmittedRelation(
+                "Vancouver", "country", "Canada", "Vancouver is a city of Canada."
+            ),
+        ]
+
+    ents = FakeExtractor(
+        [
+            ("2010 Games", "event", 0.9),
+            ("Vancouver", "location", 0.9),
+            ("Canada", "location", 0.9),
+        ]
+    )
+    svc = HybridInferenceService([ents], CallableRelationExtractor(fn), schema)
+    chunk = _chunk(text)
+    triples = {
+        (r.source_entity_name, r.relation_type, r.target_entity_name)
+        for r in svc.extract_relations(chunk, svc.extract_entities(chunk))
+    }
+    assert ("Vancouver", "located in", "Canada") in triples  # implicación
+    assert ("2010 Games", "located in", "Canada") in triples  # implicación + cadena

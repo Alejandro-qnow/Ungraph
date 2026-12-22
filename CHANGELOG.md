@@ -28,6 +28,10 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 - `JsonlRelationTaskQueue`: cola de tareas de relaciones en archivos JSONL, para que un
   agente fuera del proceso las resuelva sin bloquear la ingesta.
 - `Relation.evidence`: frase del chunk que sustenta la relación.
+- `RelationSchema.inverses`, `RelationSchema.chains` y `RelationSchema.implies`: tipos
+  inversos o simétricos, reglas de cadena `(r1, r2, r3)` e implicaciones
+  (`rdfs:subPropertyOf`). El modo `hybrid` las aplica de forma determinista sobre las
+  relaciones aceptadas; cada hecho derivado lleva la evidencia de sus premisas.
 
 ### Changed
 - `gliner`: el texto se pasa al modelo en ventanas de oraciones completas de hasta 64
