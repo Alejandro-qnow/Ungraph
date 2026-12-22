@@ -47,6 +47,8 @@ class Relation:
         source_entity_name: Texto/mención origen (persistencia Neo4j :Entity.name)
         target_entity_name: Texto/mención destino (persistencia Neo4j :Entity.name)
         curation_state: Ciclo de vida de validación: Extracted | Curated | Invalid
+        evidence: Frase(s) del chunk que sustentan la relación (anclaje de evidencia), si el
+            extractor la devuelve
     """
     id: str
     source_entity_id: str
@@ -60,6 +62,7 @@ class Relation:
     source_entity_name: Optional[str] = None
     target_entity_name: Optional[str] = None
     curation_state: str = "Extracted"
+    evidence: Optional[str] = None
     
     def __post_init__(self):
         """

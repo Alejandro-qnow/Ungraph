@@ -1,0 +1,232 @@
+"""Unit: modo hybrid (unión de entidades, router, extracción diferida y verificación)
+y la cola JSONL de tareas de relaciones. Sin modelos ni red."""
+
+from __future__ import annotations
+
+import pytest
+
+from ungraph.domain.entities.chunk import Chunk
+from ungraph.domain.entities.entity import Entity
+from ungraph.domain.services.inference_service import InferenceService
+from ungraph.infrastructure.services.hybrid_inference_service import (
+    CURATED,
+    EXTRACTED,
+    INVALID,
+    CallableRelationExtractor,
+    DeferredRelationExtractor,
+    HybridInferenceService,
+    verify_relations,
+)
+from ungraph.infrastructure.services.relation_task_queue import (
+    CandidateEntity,
+    JsonlRelationTaskQueue,
+    RelationSchema,
+    RelationSubmission,
+    SubmittedRelation,
+    parse_submitted_relations,
+)
+
+TEXT = "Ada Lovelace was born in London. She worked with Charles Babbage."
+SCHEMA = RelationSchema("s1", ("place of birth", "COLLABORATOR"))
+
+
+class FakeExtractor(InferenceService):
+    def __init__(self, ents):
+        self.ents = ents
+
+    def extract_entities(self, chunk):
+        return [
+            Entity(id=f"{n}-{t}", name=n, type=t, mentions=[chunk.id], quality_score=s)
+            for n, t, s in self.ents
+        ]
+
+    def extract_relations(self, chunk, entities):
+        return []
+
+    def infer_facts(self, chunk, entities=None):
+        return []
+
+
+def _chunk(text=TEXT):
+    return Chunk(id="c1", page_content=text, metadata={})
+
+
+def _cands(*names):
+    return [CandidateEntity(n, "X") for n in names]
+
+
+def test_verify_states():
+    rels = [
+        SubmittedRelation(
+            "Ada Lovelace",
+            "PLACE_OF_BIRTH",
+            "London",
+            "Ada Lovelace was born in London.",
+        ),
+        SubmittedRelation(
+            "Ada Lovelace",
+            "collaborator",
+            "Charles Babbage",
+            "She worked with Charles Babbage",
+        ),
+        SubmittedRelation("Ada Lovelace", "collaborator", "Charles Babbage", ""),
+        SubmittedRelation(
+            "Ada Lovelace", "employer", "London", "Ada Lovelace was born in London."
+        ),
+        SubmittedRelation("Ada Lovelace", "place of birth", "Paris", "born in Paris"),
+        SubmittedRelation(
+            "Ada Lovelace", "place of birth", "London", "Ada was born in Paris"
+        ),
+        SubmittedRelation(
+            "Ada Lovelace",
+            "collaborator",
+            "Charles Babbage",
+            "Ada Lovelace was born in London ... She worked with Charles Babbage",
+        ),
+    ]
+    out = verify_relations(
+        TEXT, _cands("Ada Lovelace", "London", "Charles Babbage"), rels, SCHEMA
+    )
+    assert [v.state for v in out] == [
+        CURATED,
+        EXTRACTED,
+        EXTRACTED,
+        INVALID,
+        INVALID,
+        INVALID,
+        CURATED,
+    ]
+    assert out[1].reasons == (
+        "extremo ausente de la evidencia",
+    )  # "She" = correferencia
+    assert out[2].reasons == ("sin evidencia",)
+
+
+def test_entity_union_first_type_wins_and_max_score():
+    svc = HybridInferenceService(
+        [
+            FakeExtractor(
+                [("Ada Lovelace", "person", 0.6), ("London", "location", 0.9)]
+            ),
+            FakeExtractor(
+                [("Ada  Lovelace", "PERSON", 0.95), ("Charles Babbage", "PERSON", None)]
+            ),
+        ]
+    )
+    ents = {e.name: e for e in svc.extract_entities(_chunk())}
+    assert set(ents) == {"Ada Lovelace", "London", "Charles Babbage"}
+    assert (
+        ents["Ada Lovelace"].type == "person"
+        and ents["Ada Lovelace"].quality_score == 0.95
+    )
+
+
+def test_router_and_synchronous_extractor():
+    calls = []
+
+    def fn(task, schema):
+        calls.append(task)
+        return [
+            SubmittedRelation(
+                "Ada Lovelace",
+                "place of birth",
+                "London",
+                "Ada Lovelace was born in London.",
+                0.9,
+            )
+        ]
+
+    one = FakeExtractor([("Ada Lovelace", "person", 0.9)])
+    svc = HybridInferenceService([one], CallableRelationExtractor(fn), SCHEMA)
+    assert (
+        svc.extract_relations(_chunk(), svc.extract_entities(_chunk())) == []
+    )  # 1 entidad: no escala
+    two = FakeExtractor([("Ada Lovelace", "person", 0.9), ("London", "location", 0.8)])
+    svc = HybridInferenceService([two], CallableRelationExtractor(fn), SCHEMA)
+    [rel] = svc.extract_relations(_chunk(), svc.extract_entities(_chunk()))
+    assert rel.curation_state == CURATED and rel.evidence and rel.confidence == 0.9
+    assert (
+        rel.source_entity_name == "Ada Lovelace" and rel.target_entity_name == "London"
+    )
+    assert len(calls) == 1 and [e.name for e in calls[0].entities] == [
+        "Ada Lovelace",
+        "London",
+    ]
+    assert svc.stats == {"chunks": 1, "escalated": 1, "deferred": 0}
+
+
+def test_deferred_roundtrip_through_jsonl_queue(tmp_path):
+    queue = JsonlRelationTaskQueue(tmp_path / "q")
+    queue.register_schema(SCHEMA)
+    extractor = DeferredRelationExtractor(queue)
+    svc = HybridInferenceService(
+        [FakeExtractor([("Ada Lovelace", "person", 0.9), ("London", "location", 0.8)])],
+        extractor,
+        SCHEMA,
+    )
+    chunk = _chunk()
+    ents = svc.extract_entities(chunk)
+    assert svc.extract_relations(chunk, ents) == []
+    assert svc.stats["deferred"] == 1
+
+    # otro proceso (el agente) ve la misma cola
+    other = JsonlRelationTaskQueue(tmp_path / "q")
+    [task] = other.list_pending()
+    assert other.get_schema(task.schema_id).relation_types == SCHEMA.relation_types
+    assert task.text == TEXT and [c.name for c in task.entities] == [
+        "Ada Lovelace",
+        "London",
+    ]
+    subs = parse_submitted_relations(
+        [
+            {
+                "head": "Ada Lovelace",
+                "type": "place of birth",
+                "tail": "London",
+                "evidence": "Ada Lovelace was born in London.",
+                "confidence": 0.8,
+            }
+        ]
+    )
+    other.submit(RelationSubmission(task.task_id, subs, agent="test"))
+    assert other.list_pending() == [] and other.stats() == {
+        "tasks": 1,
+        "done": 1,
+        "pending": 0,
+    }
+
+    sub = queue.get_submission(extractor.enqueued["c1"])
+    [rel] = svc.relations_from_submission(chunk, ents, sub.relations)
+    assert rel.curation_state == CURATED and rel.relation_type == "place of birth"
+
+
+def test_queue_rejects_bad_input(tmp_path):
+    queue = JsonlRelationTaskQueue(tmp_path)
+    with pytest.raises(KeyError):
+        queue.get_schema("nope")
+    with pytest.raises(KeyError):
+        queue.submit(RelationSubmission("rt_missing", []))
+    with pytest.raises(ValueError):
+        parse_submitted_relations([{"head": "A", "type": "", "tail": "B"}])
+    with pytest.raises(ValueError):
+        parse_submitted_relations(
+            [{"head": "A", "type": "t", "tail": "B", "confidence": 2}]
+        )
+
+
+def test_invalid_kept_only_on_request():
+    def fn(task, schema):
+        return [
+            SubmittedRelation(
+                "Ada Lovelace", "employer", "London", "Ada Lovelace was born in London."
+            )
+        ]
+
+    ents = FakeExtractor([("Ada Lovelace", "person", 0.9), ("London", "location", 0.8)])
+    svc = HybridInferenceService([ents], CallableRelationExtractor(fn), SCHEMA)
+    assert svc.extract_relations(_chunk(), svc.extract_entities(_chunk())) == []
+    svc = HybridInferenceService(
+        [ents], CallableRelationExtractor(fn), SCHEMA, keep_invalid=True
+    )
+    [rel] = svc.extract_relations(_chunk(), svc.extract_entities(_chunk()))
+    assert rel.curation_state == INVALID

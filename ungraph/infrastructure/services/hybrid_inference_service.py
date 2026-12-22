@@ -1,0 +1,271 @@
+"""
+Implementación: HybridInferenceService (``inference_mode="hybrid"``)
+
+Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
+
+1. **Entidades en local.** Se unen las entidades de varios extractores baratos (p. ej.
+   GLiNER y spaCy). El orden importa: el tipo de una entidad lo da el primer extractor
+   que la encuentra; la confianza es la máxima. La unión prioriza cobertura, porque el
+   escalón siguiente trabaja en mundo cerrado y no puede recuperar una entidad perdida.
+2. **Router determinista.** Solo se piden relaciones tipadas para los chunks con al
+   menos ``min_entities`` entidades candidatas (y si hay un esquema de relaciones).
+3. **Relaciones tipadas** con un ``RelationExtractor`` intercambiable: síncrono (una
+   función, p. ej. un LLM) o diferido (``DeferredRelationExtractor``: encola la tarea
+   para un agente externo y la ingesta sigue sin esperar).
+4. **Verificación determinista** (``verify_relations``): sin evidencia literal en el
+   texto o con un tipo no permitido, la relación es ``Invalid``; si sus dos extremos son
+   candidatos y aparecen en la evidencia, ``Curated``; el resto queda ``Extracted``
+   (zona gris, para revisión).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+
+from ungraph.domain.entities.chunk import Chunk
+from ungraph.domain.entities.entity import Entity
+from ungraph.domain.entities.fact import Fact
+from ungraph.domain.entities.relation import Relation
+from ungraph.domain.services.inference_service import InferenceService
+from ungraph.domain.value_objects.text_normalization import (
+    normalize_mention,
+    normalize_relation_type,
+)
+from ungraph.infrastructure.services.relation_task_queue import (
+    CandidateEntity,
+    RelationSchema,
+    RelationTask,
+    RelationTaskQueue,
+    SubmittedRelation,
+    new_task_id,
+)
+
+logger = logging.getLogger(__name__)
+
+CURATED = "Curated"
+EXTRACTED = "Extracted"
+INVALID = "Invalid"
+
+# fragmentos de evidencia no contiguos: "frase uno ... frase dos" o "frase uno | frase dos"
+_EVIDENCE_SPLIT = re.compile(r"\s*(?:\.\.\.|…|\|)\s*")
+
+
+class RelationExtractor(Protocol):
+    """Resuelve una tarea de relaciones. Devuelve ``None`` si la respuesta llegará luego."""
+
+    def extract(self, task: RelationTask, schema: RelationSchema) -> Optional[List[SubmittedRelation]]: ...
+
+
+@dataclass
+class CallableRelationExtractor:
+    """Adapta una función ``(task, schema) -> relaciones`` (p. ej. una llamada a un LLM)."""
+
+    fn: Callable[[RelationTask, RelationSchema], List[SubmittedRelation]]
+
+    def extract(self, task: RelationTask, schema: RelationSchema) -> Optional[List[SubmittedRelation]]:
+        return self.fn(task, schema)
+
+
+@dataclass
+class DeferredRelationExtractor:
+    """Encola la tarea para un agente externo y devuelve ``None`` (sin bloquear)."""
+
+    queue: RelationTaskQueue
+    enqueued: Dict[str, str] = field(default_factory=dict)  # chunk_id -> task_id
+
+    def extract(self, task: RelationTask, schema: RelationSchema) -> Optional[List[SubmittedRelation]]:
+        self.queue.enqueue(task)
+        self.enqueued[task.chunk_id] = task.task_id
+        return None
+
+
+@dataclass(frozen=True)
+class VerifiedRelation:
+    relation: SubmittedRelation
+    state: str
+    reasons: Tuple[str, ...]
+
+
+def _evidence_fragments(evidence: str) -> List[str]:
+    return [f for f in (normalize_mention(x) for x in _EVIDENCE_SPLIT.split(evidence or "")) if f]
+
+
+def verify_relations(
+    text: str,
+    candidates: Sequence[CandidateEntity],
+    relations: Sequence[SubmittedRelation],
+    schema: RelationSchema,
+) -> List[VerifiedRelation]:
+    """Verificación determinista de relaciones propuestas contra el texto del chunk.
+
+    - ``Invalid``: tipo fuera del esquema, cabeza igual a cola, evidencia que no está
+      literal en el texto, o un extremo que no es candidato ni aparece en el texto.
+    - ``Curated``: evidencia literal, ambos extremos candidatos y presentes en la evidencia.
+    - ``Extracted``: el resto (sin evidencia, extremo fuera de los candidatos o ausente de
+      la evidencia, p. ej. por correferencia): queda para revisión.
+    """
+    allowed = {normalize_relation_type(t) for t in schema.relation_types}
+    cand = {normalize_mention(c.name) for c in candidates}
+    text_n = normalize_mention(text)
+    out: List[VerifiedRelation] = []
+    for rel in relations:
+        reasons: List[str] = []
+        head, tail = normalize_mention(rel.head), normalize_mention(rel.tail)
+        if normalize_relation_type(rel.type) not in allowed:
+            out.append(VerifiedRelation(rel, INVALID, ("tipo no permitido",)))
+            continue
+        if not head or head == tail:
+            out.append(VerifiedRelation(rel, INVALID, ("extremos vacíos o iguales",)))
+            continue
+        missing = [n for n in (head, tail) if n not in cand and n not in text_n]
+        if missing:
+            out.append(VerifiedRelation(rel, INVALID, ("extremo ausente del texto",)))
+            continue
+        fragments = _evidence_fragments(rel.evidence)
+        if fragments and not all(f in text_n for f in fragments):
+            out.append(VerifiedRelation(rel, INVALID, ("evidencia que no está en el texto",)))
+            continue
+        if not fragments:
+            reasons.append("sin evidencia")
+        if head not in cand or tail not in cand:
+            reasons.append("extremo fuera de los candidatos")
+        evidence_n = " ".join(fragments)
+        if fragments and not (head in evidence_n and tail in evidence_n):
+            reasons.append("extremo ausente de la evidencia")
+        out.append(VerifiedRelation(rel, EXTRACTED if reasons else CURATED, tuple(reasons)))
+    return out
+
+
+class HybridInferenceService(InferenceService):
+    """Entidades locales unidas + router determinista + relaciones tipadas verificadas."""
+
+    def __init__(
+        self,
+        entity_extractors: Sequence[InferenceService],
+        relation_extractor: Optional[RelationExtractor] = None,
+        schema: Optional[RelationSchema] = None,
+        *,
+        min_entities: int = 2,
+        keep_invalid: bool = False,
+        default_confidence: float = 0.7,
+    ) -> None:
+        if not entity_extractors:
+            raise ValueError("HybridInferenceService necesita al menos un extractor de entidades")
+        self.entity_extractors = list(entity_extractors)
+        self.relation_extractor = relation_extractor
+        self.schema = schema
+        self.min_entities = min_entities
+        self.keep_invalid = keep_invalid
+        self.default_confidence = default_confidence
+        self.stats: Dict[str, int] = {"chunks": 0, "escalated": 0, "deferred": 0}
+
+    # -- escalones 0-1: entidades ---------------------------------------------
+    def extract_entities(self, chunk: Chunk) -> List[Entity]:
+        if not chunk or not chunk.page_content:
+            raise ValueError("Chunk cannot be empty")
+        merged: Dict[str, Entity] = {}
+        for extractor in self.entity_extractors:
+            for ent in extractor.extract_entities(chunk):
+                key = normalize_mention(ent.name)
+                if not key:
+                    continue
+                if key not in merged:
+                    merged[key] = Entity(
+                        id=f"entity_{uuid.uuid4().hex[:8]}",
+                        name=ent.name,
+                        type=ent.type,
+                        mentions=list(ent.mentions),
+                        extraction_method="hybrid:" + (ent.extraction_method or "?"),
+                        quality_score=ent.quality_score,
+                    )
+                else:
+                    cur = merged[key]
+                    for m in ent.mentions:
+                        cur.add_mention(m)
+                    if ent.quality_score is not None and (cur.quality_score or 0.0) < ent.quality_score:
+                        cur.quality_score = ent.quality_score
+        return list(merged.values())
+
+    # -- router -----------------------------------------------------------------
+    def should_escalate(self, entities: Sequence[Entity]) -> bool:
+        return (
+            self.relation_extractor is not None
+            and self.schema is not None
+            and len(entities) >= self.min_entities
+        )
+
+    def build_task(self, chunk: Chunk, entities: Sequence[Entity]) -> RelationTask:
+        assert self.schema is not None
+        return RelationTask(
+            task_id=new_task_id(),
+            chunk_id=chunk.id,
+            text=chunk.page_content,
+            entities=[CandidateEntity(e.name, e.type, e.quality_score) for e in entities],
+            schema_id=self.schema.schema_id,
+        )
+
+    # -- escalones 2-3: relaciones + verificación -------------------------------
+    def extract_relations(self, chunk: Chunk, entities: List[Entity]) -> List[Relation]:
+        self.stats["chunks"] += 1
+        if not self.should_escalate(entities):
+            return []
+        self.stats["escalated"] += 1
+        task = self.build_task(chunk, entities)
+        submitted = self.relation_extractor.extract(task, self.schema)  # type: ignore[union-attr]
+        if submitted is None:
+            self.stats["deferred"] += 1
+            return []
+        return self.relations_from_submission(chunk, entities, submitted)
+
+    def relations_from_submission(
+        self, chunk: Chunk, entities: Sequence[Entity], submitted: Sequence[SubmittedRelation]
+    ) -> List[Relation]:
+        """Verifica relaciones propuestas (síncronas o llegadas de la cola) y las convierte
+        en ``Relation`` con evidencia y estado de curación."""
+        assert self.schema is not None
+        candidates = [CandidateEntity(e.name, e.type, e.quality_score) for e in entities]
+        by_name = {normalize_mention(e.name): e for e in entities}
+        relations: List[Relation] = []
+        for v in verify_relations(chunk.page_content, candidates, submitted, self.schema):
+            if v.state == INVALID and not self.keep_invalid:
+                continue
+            r = v.relation
+            src = by_name.get(normalize_mention(r.head))
+            tgt = by_name.get(normalize_mention(r.tail))
+            relations.append(
+                Relation(
+                    id=f"rel_{uuid.uuid4().hex[:8]}",
+                    source_entity_id=src.id if src else f"ext:{normalize_mention(r.head)}",
+                    target_entity_id=tgt.id if tgt else f"ext:{normalize_mention(r.tail)}",
+                    relation_type=r.type,
+                    confidence=r.confidence if r.confidence is not None else self.default_confidence,
+                    provenance_ref=chunk.id,
+                    extraction_method="hybrid",
+                    source_entity_name=src.name if src else r.head,
+                    target_entity_name=tgt.name if tgt else r.tail,
+                    curation_state=v.state,
+                    evidence=r.evidence or None,
+                )
+            )
+        return relations
+
+    def infer_facts(self, chunk: Chunk, entities: Optional[List[Entity]] = None) -> List[Fact]:
+        if not chunk or not chunk.page_content:
+            raise ValueError("Chunk cannot be empty")
+        ents = entities if entities is not None else self.extract_entities(chunk)
+        return [
+            Fact(
+                id=f"fact_{uuid.uuid4().hex[:8]}",
+                subject=chunk.id,
+                predicate="MENTIONS",
+                object=e.name,
+                confidence=e.quality_score if e.quality_score is not None else 0.75,
+                provenance_ref=chunk.id,
+                object_entity_type=e.type,
+            )
+            for e in ents
+        ]

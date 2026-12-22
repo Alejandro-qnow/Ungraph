@@ -26,40 +26,15 @@ Unidades:
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ungraph.domain.entities.entity import Entity
 from ungraph.domain.entities.relation import Relation
-
-_ARTICLES = ("the ", "a ", "an ")
-_EDGE_PUNCT = " \t\n\"'`“”‘’.,;:!?()[]{}"
-
-
-def normalize_mention(text: str) -> str:
-    """Forma canónica para comparar menciones: minúsculas, NFKC, sin espacios antes de
-    signos, sin comillas/puntuación en los bordes y sin artículo inglés inicial."""
-    s = unicodedata.normalize("NFKC", text or "").lower()
-    s = re.sub(r"\s+", " ", s).strip()
-    s = re.sub(r"\s+([,.;:!?)\]}'’])", r"\1", s)
-    s = re.sub(r"([(\[{])\s+", r"\1", s)
-    s = s.strip(_EDGE_PUNCT)
-    for art in _ARTICLES:
-        if s.startswith(art) and len(s) > len(art) + 2:
-            s = s[len(art):].strip(_EDGE_PUNCT)
-            break
-    return s
-
-
-def normalize_relation_type(text: str) -> str:
-    """``"COUNTRY_OF_CITIZENSHIP"``, ``"country-of-citizenship"`` y
-    ``"country of citizenship"`` comparan igual."""
-    s = unicodedata.normalize("NFKC", text or "").lower()
-    s = re.sub(r"[_\-/]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
-
+from ungraph.domain.value_objects.text_normalization import (  # noqa: F401 (reexport)
+    normalize_mention,
+    normalize_relation_type,
+)
 
 @dataclass(frozen=True)
 class GoldEntity:

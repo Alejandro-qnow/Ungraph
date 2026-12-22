@@ -20,6 +20,14 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   traducción de tipos de entidad de spaCy, GLiNER y LLM a las clases de DocRED. Ungraph
   no distribuye los datos.
 - `Settings.inference_gliner_threshold` y `Settings.inference_gliner_window_words`.
+- `HybridInferenceService` (experimental): une las entidades de varios extractores locales,
+  un router determinista decide qué chunks necesitan relaciones tipadas, un
+  `RelationExtractor` intercambiable las propone (síncrono o diferido a un agente externo)
+  y `verify_relations` las marca `Curated`, `Extracted` o `Invalid` según su evidencia
+  literal, el esquema y los extremos. Aún no se arma desde `create_inference_service`.
+- `JsonlRelationTaskQueue`: cola de tareas de relaciones en archivos JSONL, para que un
+  agente fuera del proceso las resuelva sin bloquear la ingesta.
+- `Relation.evidence`: frase del chunk que sustenta la relación.
 
 ### Changed
 - `gliner`: el texto se pasa al modelo en ventanas de oraciones completas de hasta 64
