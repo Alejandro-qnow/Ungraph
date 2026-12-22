@@ -135,6 +135,13 @@ def is_support_candidate(entity: Entity) -> bool:
     return method in SUPPORT_EXTRACTION_METHODS
 
 
+def relation_id(chunk_id: str, head: str, relation_type: str, tail: str) -> str:
+    """Id determinista por chunk y triple: reaplicar una respuesta actualiza la misma
+    arista en el grafo en vez de duplicarla."""
+    key = "|".join((chunk_id, normalize_mention(head), relation_type.strip().lower(), normalize_mention(tail)))
+    return "rel_" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
+
+
 def mention_fact(chunk_id: str, name: str, entity_type: Optional[str], score: Optional[float]) -> Fact:
     """Hecho ``(chunk, MENTIONS, entidad)`` con id determinista por chunk y mención."""
     digest = hashlib.sha1(f"{chunk_id}|{normalize_mention(name)}".encode("utf-8")).hexdigest()[:12]
@@ -373,7 +380,7 @@ class HybridInferenceService(InferenceService):
             tgt = by_name.get(normalize_mention(r.tail))
             relations.append(
                 Relation(
-                    id=f"rel_{uuid.uuid4().hex[:8]}",
+                    id=relation_id(chunk.id, r.head, r.type, r.tail),
                     source_entity_id=src.id if src else f"ext:{normalize_mention(r.head)}",
                     target_entity_id=tgt.id if tgt else f"ext:{normalize_mention(r.tail)}",
                     relation_type=r.type,

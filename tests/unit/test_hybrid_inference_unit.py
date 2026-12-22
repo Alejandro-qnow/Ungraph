@@ -783,3 +783,23 @@ def test_self_reviews_do_not_feed_reliability(tmp_path):
         )
     )
     assert _type_reliability_from_queue(queue).reviews("born in") == 1
+
+
+def test_relation_ids_are_stable_across_reapplication():
+    schema = RelationSchema("s", ("born in",))
+    svc = HybridInferenceService([_FixedEntities(["Ada", "London"])], None, schema)
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    ents = svc.extract_entities(chunk)
+    subs = parse_submitted_relations(
+        [
+            {
+                "head": "Ada",
+                "type": "born in",
+                "tail": "London",
+                "evidence": "Ada was born in London",
+            }
+        ]
+    )
+    first = svc.relations_from_submission(chunk, ents, subs)
+    again = svc.relations_from_submission(chunk, ents, subs)
+    assert [r.id for r in first] == [r.id for r in again]

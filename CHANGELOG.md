@@ -79,6 +79,8 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   de una relación, y la aplicación diferida guarda primero los extremos
   (`mention_facts_for`) para que `save_relations` no descarte relaciones cuyas entidades
   no estaban en el grafo.
+- `hybrid`: los ids de relación son deterministas por chunk y triple; reaplicar una
+  respuesta de la cola actualiza la misma arista en vez de duplicarla.
 - El extra `infer-gliner` declara `protobuf`: sin él, cargar el modelo por defecto
   fallaba en un entorno limpio y la fábrica devolvía `None` sin inferencia.
 

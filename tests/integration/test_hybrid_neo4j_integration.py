@@ -7,7 +7,7 @@ a punta, lo que el modo promete:
 - cada relación llega al grafo con su evidencia, su chunk de origen y su estado;
 - las candidatas de apoyo (frases nominales) solo entran si son extremo de una relación;
 - una relación que llega después por la cola se guarda aunque su extremo no existiera,
-  y repetir la aplicación no duplica entidades.
+  y repetir la aplicación no duplica entidades ni aristas.
 """
 
 from __future__ import annotations
@@ -158,4 +158,5 @@ def test_hybrid_deferred_relation_reaches_graph(neo4j_clean_bundle, tmp_path):
     # una respuesta nueva se vuelve a aplicar sin duplicar entidades
     queue.submit(RelationSubmission(task.task_id, parse_submitted_relations(ANSWER)))
     use_case.execute()
-    assert _graph(neo4j_clean_bundle)[0] == ["Ada", "old house"]
+    entities, saved = _graph(neo4j_clean_bundle)
+    assert entities == ["Ada", "old house"] and len(saved) == 1
