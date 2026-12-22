@@ -57,6 +57,9 @@ class RelationSchema:
     relation_types: Sequence[str]
     descriptions: Dict[str, str] = field(default_factory=dict)
     instructions: str = ""
+    # tipo -> tipo inverso (p. ej. "part of" -> "has part"); un tipo simétrico apunta a sí
+    # mismo. Con esto el agente no necesita enviar las inversas: se completan solas.
+    inverses: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -198,6 +201,7 @@ class JsonlRelationTaskQueue:
             relation_types=tuple(s["relation_types"]),
             descriptions=s.get("descriptions", {}),
             instructions=s.get("instructions", ""),
+            inverses=s.get("inverses", {}),
         )
 
     # -- tareas ---------------------------------------------------------------

@@ -230,3 +230,59 @@ def test_invalid_kept_only_on_request():
     )
     [rel] = svc.extract_relations(_chunk(), svc.extract_entities(_chunk()))
     assert rel.curation_state == INVALID
+
+
+def test_inverse_and_symmetric_completion():
+    schema = RelationSchema(
+        "inv",
+        ("part of", "has part", "sibling", "place of birth"),
+        inverses={"part of": "has part", "sibling": "sibling"},
+    )
+    text = "Ada Lovelace and her brother Byron were part of London society."
+
+    def fn(task, s):
+        return [
+            SubmittedRelation(
+                "Ada Lovelace",
+                "part of",
+                "London",
+                "Ada Lovelace and her brother Byron were part of London society.",
+            ),
+            SubmittedRelation(
+                "Ada Lovelace", "sibling", "Byron", "Ada Lovelace and her brother Byron"
+            ),
+            SubmittedRelation(
+                "Byron", "sibling", "Ada Lovelace", "Ada Lovelace and her brother Byron"
+            ),
+            SubmittedRelation("Ada Lovelace", "has part", "London", "not in the text"),
+        ]
+
+    ents = FakeExtractor(
+        [
+            ("Ada Lovelace", "person", 0.9),
+            ("London", "location", 0.8),
+            ("Byron", "person", 0.7),
+        ]
+    )
+    svc = HybridInferenceService([ents], CallableRelationExtractor(fn), schema)
+    chunk = _chunk(text)
+    rels = svc.extract_relations(chunk, svc.extract_entities(chunk))
+    triples = {
+        (r.source_entity_name, r.relation_type, r.target_entity_name, r.curation_state)
+        for r in rels
+    }
+    assert triples == {
+        ("Ada Lovelace", "part of", "London", CURATED),
+        (
+            "London",
+            "has part",
+            "Ada Lovelace",
+            CURATED,
+        ),  # inversa de una relación válida
+        ("Ada Lovelace", "sibling", "Byron", CURATED),
+        ("Byron", "sibling", "Ada Lovelace", CURATED),  # ya enviada: no se duplica
+    }
+    plain = HybridInferenceService(
+        [ents], CallableRelationExtractor(fn), schema, complete_inverse_relations=False
+    )
+    assert len(plain.extract_relations(chunk, plain.extract_entities(chunk))) == 3

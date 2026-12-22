@@ -12,7 +12,9 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
 3. **Relaciones tipadas** con un ``RelationExtractor`` intercambiable: síncrono (una
    función, p. ej. un LLM) o diferido (``DeferredRelationExtractor``: encola la tarea
    para un agente externo y la ingesta sigue sin esperar).
-4. **Verificación determinista** (``verify_relations``): sin evidencia literal en el
+4. **Inversas por esquema**: si el esquema declara tipos inversos o simétricos, cada
+   relación aceptada agrega su inversa (regla determinista, sin costo).
+5. **Verificación determinista** (``verify_relations``): sin evidencia literal en el
    texto o con un tipo no permitido, la relación es ``Invalid``; si sus dos extremos son
    candidatos y aparecen en la evidencia, ``Curated``; el resto queda ``Extracted``
    (zona gris, para revisión).
@@ -81,6 +83,33 @@ class DeferredRelationExtractor:
         self.queue.enqueue(task)
         self.enqueued[task.chunk_id] = task.task_id
         return None
+
+
+def inverse_map(schema: RelationSchema) -> Dict[str, str]:
+    """Mapa normalizado tipo -> inverso, cerrado en ambos sentidos."""
+    out: Dict[str, str] = {}
+    for a, b in schema.inverses.items():
+        na, nb = normalize_relation_type(a), normalize_relation_type(b)
+        out.setdefault(na, b)
+        out.setdefault(nb, a)
+    return out
+
+
+def complete_inverses(relations: Sequence[SubmittedRelation], schema: RelationSchema) -> List[SubmittedRelation]:
+    """Agrega la relación inversa de cada relación cuyo tipo la declara en el esquema
+    (misma evidencia y confianza), salvo que ya esté presente."""
+    inv = inverse_map(schema)
+    seen = {(normalize_mention(r.head), normalize_relation_type(r.type), normalize_mention(r.tail)) for r in relations}
+    out = list(relations)
+    for r in relations:
+        target = inv.get(normalize_relation_type(r.type))
+        if not target:
+            continue
+        key = (normalize_mention(r.tail), normalize_relation_type(target), normalize_mention(r.head))
+        if key not in seen:
+            seen.add(key)
+            out.append(SubmittedRelation(r.tail, target, r.head, r.evidence, r.confidence))
+    return out
 
 
 @dataclass(frozen=True)
@@ -152,6 +181,7 @@ class HybridInferenceService(InferenceService):
         min_entities: int = 2,
         keep_invalid: bool = False,
         default_confidence: float = 0.7,
+        complete_inverse_relations: bool = True,
     ) -> None:
         if not entity_extractors:
             raise ValueError("HybridInferenceService necesita al menos un extractor de entidades")
@@ -161,6 +191,7 @@ class HybridInferenceService(InferenceService):
         self.min_entities = min_entities
         self.keep_invalid = keep_invalid
         self.default_confidence = default_confidence
+        self.complete_inverse_relations = complete_inverse_relations
         self.stats: Dict[str, int] = {"chunks": 0, "escalated": 0, "deferred": 0}
 
     # -- escalones 0-1: entidades ---------------------------------------------
@@ -230,7 +261,10 @@ class HybridInferenceService(InferenceService):
         candidates = [CandidateEntity(e.name, e.type, e.quality_score) for e in entities]
         by_name = {normalize_mention(e.name): e for e in entities}
         relations: List[Relation] = []
-        for v in verify_relations(chunk.page_content, candidates, submitted, self.schema):
+        verified = verify_relations(chunk.page_content, candidates, submitted, self.schema)
+        if self.complete_inverse_relations and self.schema.inverses:
+            verified = self._with_inverses(verified)
+        for v in verified:
             if v.state == INVALID and not self.keep_invalid:
                 continue
             r = v.relation
@@ -252,6 +286,31 @@ class HybridInferenceService(InferenceService):
                 )
             )
         return relations
+
+    def _with_inverses(self, verified: List[VerifiedRelation]) -> List[VerifiedRelation]:
+        """Agrega la inversa de cada relación no inválida; hereda su estado de verificación."""
+        assert self.schema is not None
+        inv = inverse_map(self.schema)
+        seen = {
+            (normalize_mention(v.relation.head), normalize_relation_type(v.relation.type),
+             normalize_mention(v.relation.tail))
+            for v in verified
+        }
+        out = list(verified)
+        for v in verified:
+            target = inv.get(normalize_relation_type(v.relation.type))
+            if v.state == INVALID or not target:
+                continue
+            r = v.relation
+            key = (normalize_mention(r.tail), normalize_relation_type(target), normalize_mention(r.head))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(VerifiedRelation(
+                SubmittedRelation(r.tail, target, r.head, r.evidence, r.confidence),
+                v.state, v.reasons + ("inversa",),
+            ))
+        return out
 
     def infer_facts(self, chunk: Chunk, entities: Optional[List[Entity]] = None) -> List[Fact]:
         if not chunk or not chunk.page_content:
