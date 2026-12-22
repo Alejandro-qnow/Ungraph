@@ -58,6 +58,10 @@ class ApplyDeferredRelationsUseCase:
                     task, sub.relations
                 )
                 if relations and not dry_run and self.chunk_repository is not None:
+                    # primero los extremos: save_relations solo une entidades que existen
+                    mentions = getattr(self.inference_service, "mention_facts_for", None)
+                    if mentions is not None and hasattr(self.chunk_repository, "save_facts"):
+                        self.chunk_repository.save_facts(mentions(task, relations))
                     self.chunk_repository.save_relations(relations)
                 if not dry_run:
                     self.queue.mark_applied(task.task_id)
