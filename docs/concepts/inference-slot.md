@@ -20,7 +20,7 @@ En KBC clásico (DeepDive, NELL) lo medible no es el parser interno sino la **cr
 
 | | |
 |--|--|
-| **is** | `InferenceService` en dominio; modos `ner` / `pattern` (+ LLM según extras); baseline `inference=none` (solo Extract + Transform); campos `extraction_method` y provenance a chunk; `hybrid` declarado **no implementado** |
+| **is** | `InferenceService` en dominio; modos `ner` / `pattern` (+ LLM según extras); baseline `inference=none` (solo Extract + Transform); campos `extraction_method` y provenance a chunk; `hybrid` **experimental** (entidades locales + relaciones externas verificadas) |
 | **will be** | Artefactos Belief/Claim first-class; `supports`/`challenges` (EVI, I15); solvers FOL/OWL como familias enchufables al mismo I/O; promoción bronze→gold como estado de curación medible (I23) — no afirmado como producción |
 
 ## In Ungraph
@@ -100,7 +100,7 @@ sepa si la extracción se está desviando. Reusan `ungraph/evaluation/`:
 ### Qué no es el contrato
 
 - Un mega-diseño multiagente o “verify” post-hoc (Capa 2) no sustituye este I/O.
-- `hybrid` → `NotImplementedError` hasta que exista implementación medible.
+- `hybrid` es experimental: la verificación garantiza evidencia literal, no que la relación sea correcta.
 - `inference=none` es la línea base ET (sin inferencia), no una familia Infer.
 
 Para comparar familias: misma receta de Capa 0, cambiar solo `inference` y medir por separado. Ver [`inference.md`](inference.md).

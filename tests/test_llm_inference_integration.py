@@ -150,14 +150,14 @@ class TestLLMInferenceConfigValidation:
         if service is not None:
             assert service.__class__.__name__ == "SpacyInferenceService"
 
-    def test_hybrid_mode_not_implemented(self):
-        """Test that hybrid mode raises NotImplementedError."""
-        # Arrange
-        settings = Settings(inference_mode="hybrid")
+    def test_hybrid_mode_is_wired(self, monkeypatch):
+        """El modo hybrid ya no lanza NotImplementedError: sin extractores devuelve None."""
+        from ungraph.application import dependencies
 
-        # Act & Assert
-        with pytest.raises(NotImplementedError, match="Hybrid inference mode"):
-            create_inference_service(settings)
+        monkeypatch.setattr(
+            dependencies, "_hybrid_entity_extractors", lambda s, lang: []
+        )
+        assert create_inference_service(Settings(inference_mode="hybrid")) is None
 
     def test_invalid_mode(self):
         """Test that invalid mode raises ValueError."""

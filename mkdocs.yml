@@ -78,6 +78,7 @@ nav:
       - Ingesta: guides/sp-ingestion.md
       - Búsqueda: guides/search.md
       - Patrones personalizados: guides/sp-custom-patterns.md
+      - Medir la extracción: guides/sp-extraction-eval.md
       - Tutoriales → guías: tutoriales/README.md
   - API:
       - API pública: api/sp-public-api.md

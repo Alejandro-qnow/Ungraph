@@ -126,7 +126,7 @@ Concepto: [`../concepts/sp-lexical-graphs.md`](../concepts/sp-lexical-graphs.md)
 | | |
 |--|--|
 | **is** | Slot configurado por `UNGRAPH_INFERENCE_MODE`: `ner` (default), `pattern`, `llm` (requiere OpenAI/`UNGRAPH_OPENAI_*`); ver configuración |
-| **will be** | `hybrid` (NER+LLM) — `NotImplementedError` hoy; depuración EVI / beliefs first-class |
+| **will be** | `hybrid` estable (hoy experimental); depuración EVI / beliefs first-class |
 
 No confundir “hubo extracción NER/LLM” con “conocimiento validado”.
 

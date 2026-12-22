@@ -679,6 +679,7 @@ class Neo4jChunkRepository(ChunkRepository):
                     "ontology_property_uri": r.ontology_property_uri,
                     "extraction_method": r.extraction_method,
                     "curation_state": r.curation_state,
+                    "evidence": getattr(r, "evidence", None),
                     "_cypher_rel_type": cypher_type,
                 }
             )
@@ -724,6 +725,7 @@ class Neo4jChunkRepository(ChunkRepository):
             r.provenance_ref = rel.provenance_ref,
             r.ontology_property_uri = rel.ontology_property_uri,
             r.extraction_method = rel.extraction_method,
+            r.evidence = coalesce(rel.evidence, r.evidence),
             r.curation_state = CASE
                 WHEN coalesce(r.curation_state, '') IN ['Curated', 'Invalid']
                 THEN r.curation_state
