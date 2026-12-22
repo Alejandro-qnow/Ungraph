@@ -81,6 +81,11 @@ def _rel(h: str, t: str, rtype: str, evidence: Optional[str] = None) -> _Rel:
 def test_normalization():
     assert normalize_mention('  The  "London" , ') == "london"
     assert normalize_mention("Charles  Babbage") == "charles babbage"
+    assert normalize_mention("los autocodificadores") == normalize_mention(
+        "autocodificadores"
+    )
+    assert normalize_mention("La AAAI") == "aaai"
+    assert normalize_mention("Lo") == "lo"  # una palabra corta no pierde nada
     assert (
         normalize_relation_type("PLACE_OF_BIRTH")
         == normalize_relation_type("place-of-birth")
@@ -383,3 +388,42 @@ def test_redfm_loader_groups_by_uri_and_filters_votes(tmp_path):
     [strict] = load_redfm(path, min_true_votes=2)
     assert [r.type for r in strict.relations] == ["place of birth"]
     assert redfm_relation_types([doc]) == ["place of birth", "residence"]
+
+
+def test_crossre_loader_uses_char_spans(tmp_path):
+    from ungraph.evaluation.crossre import load_crossre
+
+    row = {
+        "doc_key": "ai-1",
+        "sentence": ["Ada", "Lovelace", "escribió", "notas", "."],
+        "sentence-detokenized": "Ada Lovelace escribió notas.",
+        "token2charspan": [[0, 3], [4, 12], [13, 21], [22, 27], [27, 28]],
+        "ner": [[0, 1, "researcher"], [3, 3, "misc"]],
+        "relations": [[0, 1, 3, 3, "origin", "", False, False]],
+    }
+    path = tmp_path / "es.json"
+    path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    [doc] = load_crossre(path)
+    assert {e.mentions[0] for e in doc.entities} == {"Ada Lovelace", "notas"}
+    [rel] = doc.relations
+    assert rel.type == "origin" and rel.head == "ai-1:0-1"
+
+
+def test_brat_loader_splits_lines_and_merges_same_as(tmp_path):
+    from ungraph.evaluation.brat import load_brat
+
+    (tmp_path / "s.txt").write_text(
+        "El virus causa fiebre.\nSin anotar.\nLa gripe o influenza.", encoding="utf-8"
+    )
+    (tmp_path / "s.ann").write_text(
+        "T1\tConcept 3 8\tvirus\nT2\tConcept 15 21\tfiebre\nR1\tcauses Arg1:T1 Arg2:T2\n"
+        "T3\tConcept 39 44\tgripe\nT4\tConcept 47 56\tinfluenza\n*\tsame-as T3 T4\n",
+        encoding="utf-8",
+    )
+    docs = load_brat(tmp_path / "s.txt")
+    assert [d.doc_id for d in docs] == ["0", "2"]
+    assert (
+        docs[0].text == "El virus causa fiebre."
+        and docs[0].relations[0].type == "causes"
+    )
+    assert [e.mentions for e in docs[1].entities] == [("gripe", "influenza")]

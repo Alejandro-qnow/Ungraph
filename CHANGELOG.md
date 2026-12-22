@@ -45,9 +45,19 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 - Zona gris del modo `hybrid`: `RelationReview` y `JsonlRelationTaskQueue.submit_review` /
   `list_reviews` registran veredictos de un crítico; `TypeReliability` aprende de ellos
   la fiabilidad de cada tipo de relación. Con revisiones, `Curated` exige un tipo revisado
-  y fiable (`inference_hybrid_min_type_reliability`, `inference_hybrid_min_type_reviews`),
+  y que `confianza × fiabilidad del tipo` llegue a un umbral
+  (`inference_hybrid_min_curated_score`, `inference_hybrid_min_type_reviews`),
   y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
   por reglas se guardan con `extraction_method="hybrid:rule"`.
+- `NounPhraseCandidateService` (experimental) e `inference_hybrid_noun_phrases`: frases
+  nominales de spaCy, y su extensión con `de` / `of`, como entidades candidatas del modo
+  `hybrid`, para que conceptos comunes y nombres compuestos puedan entrar en relaciones.
+- Al comparar menciones (`normalize_mention`) también se ignoran los artículos iniciales
+  en español (`el`, `la`, `los`, `las`, `lo`, `un`, `una`, `unos`, `unas`).
+- `ungraph.evaluation.crossre`: cargador de CrossRE / Multi-CrossRE (relaciones anotadas de
+  forma exhaustiva por oración, seis dominios, traducciones a 26 idiomas entre ellos español).
+- `ungraph.evaluation.brat`: cargador del formato standoff de BRAT (`.txt` + `.ann`), con
+  fragmentos discontinuos y equivalencias `same-as`; sirve para corpus como eHealth-KD.
 - `ungraph.evaluation.redfm`: cargador del formato RED^FM (Babelscape), con pasajes en
   varios idiomas, entre ellos español. Ungraph no distribuye los datos.
 
@@ -60,6 +70,15 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   las menciones del chunk); antes se descartaba.
 
 ### Fixed
+- `hybrid`: con revisiones en la cola, una relación podía quedar `Curated` sin que sus
+  extremos aparecieran en la evidencia; la fiabilidad por tipo ahora solo restringe, y
+  `Curated` sigue exigiendo la verificación textual.
+- `hybrid`: las revisiones hechas por el mismo agente que extrajo la tarea ya no cuentan
+  para la fiabilidad por tipo.
+- `hybrid`: las frases nominales ya no se guardan como entidades salvo que sean extremo
+  de una relación, y la aplicación diferida guarda primero los extremos
+  (`mention_facts_for`) para que `save_relations` no descarte relaciones cuyas entidades
+  no estaban en el grafo.
 - El extra `infer-gliner` declara `protobuf`: sin él, cargar el modelo por defecto
   fallaba en un entorno limpio y la fábrica devolvía `None` sin inferencia.
 
