@@ -45,7 +45,7 @@ Agentes proponen, critican o abducen hipótesis (I10, I11). Son sistemas enchufa
 
 | | |
 |--|--|
-| **is** | Slot `InferenceService`; modos `ner` / `pattern` (+ LLM según extras); baseline `none`; GLiNER zero-shot (`gliner`); artefacto Entity/Relation/Fact con `extraction_method` y provenance a chunk; `hybrid` declarado no implementado |
+| **is** | Slot `InferenceService`; modos `ner` / `pattern` (+ LLM según extras); baseline `none`; GLiNER zero-shot (`gliner`); artefacto Entity/Relation/Fact con `extraction_method` y provenance a chunk; `hybrid` experimental (entidades locales + relaciones externas verificadas) |
 | **will be** | Solvers FOL/OWL en loop; GDS como familia Infer comparable; multiagente propose/critique; Belief/Claim + EVI; depuración continua bronze→gold |
 
 ## In Ungraph
