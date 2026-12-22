@@ -45,9 +45,12 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 - Zona gris del modo `hybrid`: `RelationReview` y `JsonlRelationTaskQueue.submit_review` /
   `list_reviews` registran veredictos de un crítico; `TypeReliability` aprende de ellos
   la fiabilidad de cada tipo de relación. Con revisiones, `Curated` exige un tipo revisado
-  y fiable (`inference_hybrid_min_type_reliability`, `inference_hybrid_min_type_reviews`),
+  y que `confianza × fiabilidad del tipo` llegue a un umbral
+  (`inference_hybrid_min_curated_score`, `inference_hybrid_min_type_reviews`),
   y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
   por reglas se guardan con `extraction_method="hybrid:rule"`.
+- Al comparar menciones (`normalize_mention`) también se ignoran los artículos iniciales
+  en español (`el`, `la`, `los`, `las`, `lo`, `un`, `una`, `unos`, `unas`).
 - `ungraph.evaluation.crossre`: cargador de CrossRE / Multi-CrossRE (relaciones anotadas de
   forma exhaustiva por oración, seis dominios, traducciones a 26 idiomas entre ellos español).
 - `ungraph.evaluation.brat`: cargador del formato standoff de BRAT (`.txt` + `.ann`), con

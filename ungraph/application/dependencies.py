@@ -342,8 +342,8 @@ def _type_reliability_from_queue(queue: Any):
 def _hybrid_reliability_kwargs(settings: Settings, reliability: Any) -> dict:
     return {
         "type_reliability": reliability,
-        "min_type_reliability": getattr(settings, "inference_hybrid_min_type_reliability", 0.6),
-        "min_type_reviews": getattr(settings, "inference_hybrid_min_type_reviews", 5),
+        "min_curated_score": getattr(settings, "inference_hybrid_min_curated_score", 0.4),
+        "min_type_reviews": getattr(settings, "inference_hybrid_min_type_reviews", 3),
     }
 
 

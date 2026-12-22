@@ -22,8 +22,10 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
    (zona gris, para revisión).
 6. **Fiabilidad por tipo aprendida de revisiones** (``TypeReliability``, opcional): que
    los extremos aparezcan en la evidencia no distingue bien una relación correcta de una
-   incorrecta. Con veredictos de un crítico (un agente o una persona), cada tipo de
-   relación acumula aciertos; ``Curated`` pasa a exigir un tipo revisado y fiable, y
+   incorrecta, y ni la confianza que declara el extractor ni la fiabilidad del tipo
+   alcanzan por separado en todos los corpus. Con veredictos de un crítico (un agente o
+   una persona), cada tipo de relación acumula aciertos; ``Curated`` pasa a exigir un
+   tipo revisado y que ``confianza × fiabilidad del tipo`` llegue a ``min_curated_score``, y
    ``review_order`` pone primero lo que más informa revisar. La fiabilidad depende del
    dominio y de cómo se anota: se aprende con revisiones del propio corpus.
 
@@ -232,8 +234,8 @@ class HybridInferenceService(InferenceService):
         apply_chain_rules: bool = True,
         max_chain_iterations: int = 5,
         type_reliability: Optional[TypeReliability] = None,
-        min_type_reliability: float = 0.6,
-        min_type_reviews: int = 5,
+        min_curated_score: float = 0.4,
+        min_type_reviews: int = 3,
     ) -> None:
         if not entity_extractors:
             raise ValueError("HybridInferenceService necesita al menos un extractor de entidades")
@@ -247,7 +249,7 @@ class HybridInferenceService(InferenceService):
         self.apply_chain_rules = apply_chain_rules
         self.max_chain_iterations = max_chain_iterations
         self.type_reliability = type_reliability
-        self.min_type_reliability = min_type_reliability
+        self.min_curated_score = min_curated_score
         self.min_type_reviews = min_type_reviews
         self.stats: Dict[str, int] = {"chunks": 0, "escalated": 0, "deferred": 0}
 
@@ -329,10 +331,10 @@ class HybridInferenceService(InferenceService):
             r = v.relation
             state = v.state
             if state != INVALID and self.type_reliability is not None:
-                reliable = self.type_reliability.is_reliable(
-                    r.type, self.min_type_reliability, self.min_type_reviews
-                )
-                state = CURATED if reliable else EXTRACTED
+                confidence = r.confidence if r.confidence is not None else self.default_confidence
+                reviewed = self.type_reliability.reviews(r.type) >= self.min_type_reviews
+                score = confidence * self.type_reliability.score(r.type)
+                state = CURATED if reviewed and score >= self.min_curated_score else EXTRACTED
             derived = any(reason in DERIVED_REASONS for reason in v.reasons)
             src = by_name.get(normalize_mention(r.head))
             tgt = by_name.get(normalize_mention(r.tail))

@@ -101,8 +101,8 @@ no está en el esquema o si su evidencia no aparece literal en el chunk.
 | `inference_hybrid_relation_types` | tipos permitidos; por defecto, los del perfil de ontología |
 | `inference_hybrid_schema_id` | id del esquema registrado en la cola (`default`) |
 | `inference_hybrid_use_gliner` | sumar GLiNER a spaCy (`True`) |
-| `inference_hybrid_min_type_reliability` | fiabilidad mínima de un tipo para marcar `Curated` (`0.6`) |
-| `inference_hybrid_min_type_reviews` | revisiones mínimas de un tipo antes de confiar en él (`5`) |
+| `inference_hybrid_min_curated_score` | mínimo de `confianza × fiabilidad del tipo` para marcar `Curated` (`0.4`) |
+| `inference_hybrid_min_type_reviews` | revisiones mínimas de un tipo antes de confiar en él (`3`) |
 | `inference_gliner_model` | checkpoint de GLiNER; para español, uno multilingüe como `urchade/gliner_multi-v2.1` |
 
 La ingesta deja una tarea por chunk con al menos dos entidades. Cuando llegan las
@@ -123,8 +123,9 @@ las relaciones que derivan se guardan con `extraction_method="hybrid:rule"`.
 correcta. Un crítico (agente o persona) puede registrar veredictos con
 `queue.submit_review(RelationReview(...))`. Con revisiones en la cola, `Curated` exige
 que el tipo de la relación tenga al menos `inference_hybrid_min_type_reviews` revisiones
-y una fiabilidad de al menos `inference_hybrid_min_type_reliability`; el resto queda en
-`Extracted`. `HybridInferenceService.review_order` ordena la zona gris: primero los tipos
+y que su confianza multiplicada por la fiabilidad del tipo llegue a
+`inference_hybrid_min_curated_score`; el resto queda en `Extracted`. Ninguna de las dos
+señales por separado es estable en todos los corpus; el producto sí lo es más. `HybridInferenceService.review_order` ordena la zona gris: primero los tipos
 de los que menos se sabe. La fiabilidad depende del dominio y de cómo se anota, así que
 conviene aprenderla con revisiones del propio corpus.
 

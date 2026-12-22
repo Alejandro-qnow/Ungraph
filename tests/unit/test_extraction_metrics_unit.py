@@ -81,6 +81,11 @@ def _rel(h: str, t: str, rtype: str, evidence: Optional[str] = None) -> _Rel:
 def test_normalization():
     assert normalize_mention('  The  "London" , ') == "london"
     assert normalize_mention("Charles  Babbage") == "charles babbage"
+    assert normalize_mention("los autocodificadores") == normalize_mention(
+        "autocodificadores"
+    )
+    assert normalize_mention("La AAAI") == "aaai"
+    assert normalize_mention("Lo") == "lo"  # una palabra corta no pierde nada
     assert (
         normalize_relation_type("PLACE_OF_BIRTH")
         == normalize_relation_type("place-of-birth")
