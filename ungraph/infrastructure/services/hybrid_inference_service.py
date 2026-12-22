@@ -8,7 +8,8 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
    que la encuentra; la confianza es la máxima. La unión prioriza cobertura, porque el
    escalón siguiente trabaja en mundo cerrado y no puede recuperar una entidad perdida.
 2. **Router determinista.** Solo se piden relaciones tipadas para los chunks con al
-   menos ``min_entities`` entidades candidatas (y si hay un esquema de relaciones).
+   menos ``min_entities`` entidades con nombre (las candidatas de apoyo no cuentan) y si
+   hay un esquema de relaciones.
 3. **Relaciones tipadas** con un ``RelationExtractor`` intercambiable: síncrono (una
    función, p. ej. un LLM) o diferido (``DeferredRelationExtractor``: encola la tarea
    para un agente externo y la ingesta sigue sin esperar).
@@ -316,10 +317,13 @@ class HybridInferenceService(InferenceService):
 
     # -- router -----------------------------------------------------------------
     def should_escalate(self, entities: Sequence[Entity]) -> bool:
+        # las candidatas de apoyo no cuentan: casi todo chunk tiene dos frases nominales,
+        # y contarlas mandaría al extractor de relaciones chunks sin entidades con nombre
+        named = [e for e in entities if not is_support_candidate(e)]
         return (
             self.relation_extractor is not None
             and self.schema is not None
-            and len(entities) >= self.min_entities
+            and len(named) >= self.min_entities
         )
 
     def build_task(self, chunk: Chunk, entities: Sequence[Entity]) -> RelationTask:
@@ -328,7 +332,10 @@ class HybridInferenceService(InferenceService):
             task_id=new_task_id(),
             chunk_id=chunk.id,
             text=chunk.page_content,
-            entities=[CandidateEntity(e.name, e.type, e.quality_score) for e in entities],
+            entities=[
+                CandidateEntity(e.name, e.type, e.quality_score, support=is_support_candidate(e))
+                for e in entities
+            ],
             schema_id=self.schema.schema_id,
         )
 

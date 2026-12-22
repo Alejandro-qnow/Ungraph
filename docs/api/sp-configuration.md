@@ -114,7 +114,13 @@ nominales de spaCy y su extensión con `de` / `of`, sin cruzar comas ni cláusul
 relaciones quedan al alcance, a cambio de alrededor del doble de candidatas por chunk
 (más texto para quien resuelve las tareas). Las frases nominales son apoyo para las
 relaciones, no entidades por sí mismas: solo entran en el grafo las que terminan como
-extremo de una relación, también cuando la relación llega después por la cola.
+extremo de una relación, también cuando la relación llega después por la cola, y no
+cuentan para decidir si un chunk se escala (hacen falta dos entidades con nombre).
+
+Para armar el prompt de quien resuelve las tareas, `task.compact_candidates()` da las
+candidatas como `"nombre (TIPO)"` (o solo `"nombre"` si son de apoyo): ocupa alrededor de
+la mitad que mandar cada candidata como objeto, y las candidatas suelen pesar más que el
+propio texto del chunk.
 
 La ingesta deja una tarea por chunk con al menos dos entidades. Cuando llegan las
 respuestas, se aplican al grafo:

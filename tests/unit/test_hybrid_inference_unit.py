@@ -677,7 +677,7 @@ class _Support(_FixedEntities):
 def test_support_candidates_persist_only_when_used():
     schema = RelationSchema("s", ("located in",))
     svc = HybridInferenceService(
-        [_FixedEntities(["Ada"]), _Support(["old house", "garden"])],
+        [_FixedEntities(["Ada", "London"]), _Support(["old house", "garden"])],
         CallableRelationExtractor(
             lambda task, schema: parse_submitted_relations(
                 [
@@ -693,12 +693,14 @@ def test_support_candidates_persist_only_when_used():
         schema,
     )
     chunk = Chunk(
-        id="c1", page_content="Ada lived in the old house near a garden.", metadata={}
+        id="c1",
+        page_content="Ada lived in the old house in London near a garden.",
+        metadata={},
     )
     ents = svc.extract_entities(chunk)
     assert len(svc.extract_relations(chunk, ents)) == 1
     names = sorted(f.object for f in svc.infer_facts(chunk, entities=ents))
-    assert names == ["Ada", "old house"]  # "garden" no entra en el grafo
+    assert names == ["Ada", "London", "old house"]  # "garden" no entra en el grafo
     facts = svc.mention_facts_for(svc.build_task(chunk, ents), [])
     assert facts == []
 
@@ -712,14 +714,19 @@ def test_apply_deferred_saves_endpoints_before_relations(tmp_path):
     schema = RelationSchema("s", ("located in",))
     queue.register_schema(schema)
     svc = HybridInferenceService(
-        [_FixedEntities(["Ada"]), _Support(["old house"])],
+        [_FixedEntities(["Ada", "London"]), _Support(["old house"])],
         DeferredRelationExtractor(queue),
         schema,
     )
-    chunk = Chunk(id="c1", page_content="Ada lived in the old house.", metadata={})
+    chunk = Chunk(
+        id="c1", page_content="Ada lived in the old house in London.", metadata={}
+    )
     ents = svc.extract_entities(chunk)
     svc.extract_relations(chunk, ents)
-    assert [f.object for f in svc.infer_facts(chunk, entities=ents)] == ["Ada"]
+    assert [f.object for f in svc.infer_facts(chunk, entities=ents)] == [
+        "Ada",
+        "London",
+    ]
     [task] = queue.list_pending()
     queue.submit(
         RelationSubmission(
@@ -803,3 +810,48 @@ def test_relation_ids_are_stable_across_reapplication():
     first = svc.relations_from_submission(chunk, ents, subs)
     again = svc.relations_from_submission(chunk, ents, subs)
     assert [r.id for r in first] == [r.id for r in again]
+
+
+def test_router_ignores_support_candidates_and_task_is_compact(tmp_path):
+    queue = JsonlRelationTaskQueue(tmp_path)
+    schema = RelationSchema("s", ("located in",))
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada"]), _Support(["old house", "garden"])],
+        DeferredRelationExtractor(queue),
+        schema,
+    )
+    chunk = Chunk(
+        id="c1", page_content="Ada lived in the old house near a garden.", metadata={}
+    )
+    ents = svc.extract_entities(chunk)
+    assert len(ents) == 3 and not svc.should_escalate(ents)  # una sola con nombre
+    svc2 = HybridInferenceService(
+        [_FixedEntities(["Ada", "London"]), _Support(["old house"])],
+        DeferredRelationExtractor(queue),
+        schema,
+    )
+    chunk2 = Chunk(
+        id="c2", page_content="Ada left London for the old house.", metadata={}
+    )
+    svc2.extract_relations(chunk2, svc2.extract_entities(chunk2))
+    [task] = queue.list_pending()  # se relee del JSONL: la marca de apoyo sobrevive
+    assert task.compact_candidates() == ["Ada (Thing)", "London (Thing)", "old house"]
+
+
+def test_tasks_written_before_support_flag_still_load(tmp_path):
+    import json
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    queue.register_schema(SCHEMA)
+    record = {
+        "task_id": "rt_old",
+        "chunk_id": "c1",
+        "text": TEXT,
+        "entities": [{"name": "Ada Lovelace", "type": "PERSON", "score": 0.9}],
+        "schema_id": SCHEMA.schema_id,
+    }
+    with open(tmp_path / "tasks.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+    [task] = queue.list_pending()
+    assert task.entities[0].support is False
