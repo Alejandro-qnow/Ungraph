@@ -175,7 +175,7 @@ Ungraph provides services that enable the construction of any graph pattern topo
 
 The **Inference** phase distinguishes ETI from traditional ETL. It generates normalized facts, relations, and explanations with confidence scores and PROV-O traceability using inference models (NER, LLM, or neuro-symbolic systems).
 
-**Current Status:** Infer is a **slot** (`InferenceService`), not one mega-design. MVP families: **spaCy NER** (`ner`), **lexical/symbolic** (`pattern`), plus **ET control** (`none`) for H_I. **LLM** remains **experimental** (`llm`). Compare architectures with **doekit** (`pip install 'ungraph[experiments]'`; see `docs/experiment/PLAN_MAESTRO.md`, `docs/experiment/BENCHMARK_ETI_DOMAINS.md`, `docs/concepts/inference-slot.md`).
+**Current Status:** Infer is a **slot** (`InferenceService`), not one mega-design. MVP families: **spaCy NER** (`ner`), **lexical/symbolic** (`pattern`), **GLiNER** (`gliner`, zero-shot entity types), plus **lexical-only control** (`none`). **LLM** remains **experimental** (`llm`). Compare architectures with **doekit** (`pip install 'ungraph[experiments]'`; see `docs/concepts/inference-slot.md`).
 
 **Key Capabilities (when inference is enabled):**
 - **Entity Extraction**: NER and/or lexical patterns (and experimental LLM)
@@ -280,11 +280,11 @@ Ungraph implements the **Extract-Transform-Inference (ETI)** pattern, a research
 **Key Research Contributions:**
 - **Evolution from ETL to ETI**: Adding explicit inference phase for knowledge construction, not just data transformation
 - **PROV-O traceability**: Every fact is traceable to its source through provenance chains, enabling validation and trust
-- **Domain-agnostic design**: Validated across finance, biomedical, scientific, and general domains
+- **Domain-agnostic design**: the pipeline makes no assumptions about the subject of the documents
 - **GraphRAG patterns**: Implements retrieval patterns from the GraphRAG literature (Peng et al., 2024) for expressing text in graph structures
 - **Neuro-symbolic computing**: Combines statistical models (LLMs) with symbolic reasoning for explainable inferences
 
-For detailed research methodology, experimental design, and validation results, see the [research article](article/ungraph.md) (in preparation).
+For what is stable, what is experimental, and known limits, see [Scope and known limits](docs/concepts/sp-scope.md).
 
 ## Architecture
 
@@ -324,7 +324,7 @@ Contributions are welcome. Use **stable `main` + branches + PRs**:
 - Pull request template: [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 - Issue templates: [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
 
-For product and roadmap context, see [`docs/experiment/PLAN_MAESTRO.md`](docs/experiment/PLAN_MAESTRO.md) and [`docs/product/PRODUCT.md`](docs/product/PRODUCT.md).
+Changes per version are listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## License
 
