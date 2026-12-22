@@ -42,12 +42,23 @@ try:
 except ImportError:
     from ungraph.core.configuration import get_settings, configure, reset_configuration
 
-try:  # una sola fuente de verdad: la versión de pyproject.toml instalada
-    from importlib.metadata import PackageNotFoundError as _PNF, version as _pkg_version
+def _installed_version() -> str:
+    """Versión de pyproject.toml instalada (una sola fuente de verdad).
 
-    __version__ = _pkg_version("ungraph")
-except _PNF:  # árbol de fuentes sin instalar
-    __version__ = "0+unknown"
+    El paquete se publica como ``ungraph`` en PyPI y como ``ungraphx`` en TestPyPI;
+    ambos instalan el módulo ``ungraph``.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    for dist in ("ungraph", "ungraphx"):
+        try:
+            return version(dist)
+        except PackageNotFoundError:
+            continue
+    return "0+unknown"  # árbol de fuentes sin instalar
+
+
+__version__ = _installed_version()
 __all__ = [
     # Configuration functions
     "configure",

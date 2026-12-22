@@ -6236,7 +6236,7 @@ wheels = [
 
 [[package]]
 name = "ungraph"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "." }
 dependencies = [
     { name = "chardet" },
@@ -6255,6 +6255,7 @@ dependencies = [
     { name = "neo4j" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "python-docx" },
     { name = "python-dotenv" },
     { name = "sentence-transformers" },
     { name = "tqdm" },
@@ -6392,6 +6393,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.0" },
     { name = "pytest-mock", marker = "extra == 'dev'", specifier = ">=3.14" },
     { name = "pytest-timeout", marker = "extra == 'dev'", specifier = ">=2.3" },
+    { name = "python-docx", specifier = ">=1.1.0" },
     { name = "python-dotenv", specifier = ">=1.2.1" },
     { name = "pyyaml", marker = "extra == 'experiments'", specifier = ">=6.0" },
     { name = "pyyaml", marker = "extra == 'tabular'", specifier = ">=6.0" },

@@ -8,7 +8,21 @@ experimentales; una versión de parche (`0.2.1`) solo corrige errores.
 
 Las notas anteriores a 0.1.6 viven en `RELEASE_NOTES.md` y `CHANGELOG_v0.1.5.md`.
 
+## [0.2.1] - 2026-12-22
+
+Primera versión de la serie 0.2 publicada en PyPI. Incluye todo lo de 0.2.0.
+
+### Fixed
+- Cargar archivos `.docx` fallaba en una instalación mínima: `python-docx` pasa a ser
+  dependencia declarada.
+- `ungraph.__version__` también se resuelve cuando el paquete se instala con su nombre de
+  prueba (`ungraphx`, en TestPyPI).
+
 ## [0.2.0] - 2026-12-22
+
+Publicada solo en TestPyPI (como `ungraphx`). La prueba de instalación desde ahí encontró
+los dos fallos que corrige 0.2.1.
+
 
 ### Added
 - **Ingesta por saber:** `DocumentSpec` / `DocumentIdentity` (nombre lógico, `saber_id`,
