@@ -358,8 +358,11 @@ def create_inference_service(
                 GlinerInferenceService,
             )
 
-            gliner_labels = getattr(settings, "inference_gliner_labels", None)
-            return GlinerInferenceService(labels=gliner_labels)
+            return GlinerInferenceService(
+                labels=getattr(settings, "inference_gliner_labels", None),
+                threshold=getattr(settings, "inference_gliner_threshold", 0.5),
+                window_words=getattr(settings, "inference_gliner_window_words", 64),
+            )
         except ImportError as e:
             import logging
             logger = logging.getLogger(__name__)

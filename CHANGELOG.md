@@ -8,6 +8,31 @@ experimentales; una versión de parche (`0.2.1`) solo corrige errores.
 
 Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de git de `RELEASE_NOTES.md`.
 
+## [Unreleased]
+
+### Added
+- `ungraph.evaluation.extraction_metrics`: precisión, cobertura y F1 de entidades
+  (con y sin tipo), de relaciones tipadas y de pares sin tipo, y anclaje de la evidencia
+  (evidencia literal en el texto y coincidencia con las oraciones de evidencia del
+  gold). `run_extraction_eval` corre cualquier `InferenceService` sobre documentos gold
+  sin Neo4j, y `restrict_gold` arma vistas del gold.
+- `ungraph.evaluation.docred`: cargador del formato DocRED (y de Re-DocRED), con la
+  traducción de tipos de entidad de spaCy, GLiNER y LLM a las clases de DocRED. Ungraph
+  no distribuye los datos.
+- `Settings.inference_gliner_threshold` y `Settings.inference_gliner_window_words`.
+
+### Changed
+- `gliner`: el texto se pasa al modelo en ventanas de oraciones completas de hasta 64
+  palabras (`window_words`). Antes se pasaba el chunk entero, que GLiNER trunca a su
+  `max_len` (384 tokens) y en el que rinde peor; `window_words=0` vuelve al
+  comportamiento anterior.
+- `gliner`: la confianza del modelo se guarda en `Entity.quality_score` (la máxima entre
+  las menciones del chunk); antes se descartaba.
+
+### Fixed
+- El extra `infer-gliner` declara `protobuf`: sin él, cargar el modelo por defecto
+  fallaba en un entorno limpio y la fábrica devolvía `None` sin inferencia.
+
 ## [0.2.1] - 2026-12-22
 
 Primera versión de la serie 0.2 publicada en PyPI. Incluye todo lo de 0.2.0.

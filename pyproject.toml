@@ -75,6 +75,8 @@ infer-all = [
 # Ver https://graphrag.com/reference/preparation/ner/ (sección GliNER).
 infer-gliner = [
     "gliner>=0.2.13",
+    # el tokenizador DeBERTa de los checkpoints de GLiNER lo exige y gliner no lo declara
+    "protobuf>=4.25",
 ]
 
 # Graph Data Science - Para funcionalidades avanzadas de análisis de grafos

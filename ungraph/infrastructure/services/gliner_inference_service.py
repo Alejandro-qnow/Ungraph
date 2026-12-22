@@ -30,6 +30,7 @@ Referencia: https://graphrag.com/reference/preparation/ner/ (sección GLiNER).
 """
 
 import logging
+import re
 import uuid
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -53,6 +54,46 @@ except ImportError:
     GLINER_AVAILABLE = False
 
 DEFAULT_GLINER_MODEL = "urchade/gliner_medium-v2.1"
+
+# GLiNER trunca cada entrada a ``max_len`` tokens (384 en los checkpoints v2.1) y rinde
+# mejor con contextos cortos: el texto se parte en ventanas de oraciones completas.
+DEFAULT_WINDOW_WORDS = 64
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"'“‘(\[]?[A-ZÁÉÍÓÚÑÜ0-9])|\n{2,}")
+
+
+def split_into_windows(text: str, max_words: int) -> List[str]:
+    """Parte ``text`` en ventanas de oraciones completas de hasta ``max_words`` palabras.
+
+    Una oración más larga que ``max_words`` se corta por palabras. ``max_words <= 0``
+    devuelve el texto entero en una sola ventana.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    if max_words <= 0:
+        return [text]
+    windows: List[str] = []
+    current: List[str] = []
+    count = 0
+    for sentence in (s.strip() for s in _SENTENCE_END.split(text)):
+        if not sentence:
+            continue
+        words = sentence.split()
+        while len(words) > max_words:
+            if current:
+                windows.append(" ".join(current))
+                current, count = [], 0
+            windows.append(" ".join(words[:max_words]))
+            words = words[max_words:]
+        if current and count + len(words) > max_words:
+            windows.append(" ".join(current))
+            current, count = [], 0
+        current.append(" ".join(words))
+        count += len(words)
+    if current:
+        windows.append(" ".join(current))
+    return windows
 
 DEFAULT_LABELS: List[str] = [
     "person",
@@ -85,6 +126,7 @@ class GlinerInferenceService(InferenceService):
         model_name: str = DEFAULT_GLINER_MODEL,
         labels: Optional[List[str]] = None,
         threshold: float = 0.5,
+        window_words: int = DEFAULT_WINDOW_WORDS,
     ):
         """
         Inicializa el servicio de inferencia con GLiNER.
@@ -94,6 +136,8 @@ class GlinerInferenceService(InferenceService):
             labels: Tipos de entidad a buscar (zero-shot). Si None, usa
                 ``DEFAULT_LABELS`` (genéricos, equivalentes a spaCy).
             threshold: Umbral de confianza de predicción (0.0-1.0).
+            window_words: Tamaño máximo (en palabras) de cada ventana de oraciones que
+                se pasa al modelo. ``0`` pasa el chunk entero (se trunca a ``max_len``).
 
         Raises:
             ImportError: Si el paquete ``gliner`` no está instalado.
@@ -106,6 +150,7 @@ class GlinerInferenceService(InferenceService):
         self.model_name = model_name
         self.labels = labels or list(DEFAULT_LABELS)
         self.threshold = threshold
+        self.window_words = window_words
 
         logger.info(f"Loading GLiNER model: {model_name}")
         self.model = GLiNER.from_pretrained(model_name)
@@ -132,9 +177,11 @@ class GlinerInferenceService(InferenceService):
         plain = _normalize_markdown_for_ner(chunk.page_content)
         text_for_ner = plain if plain.strip() else chunk.page_content
 
-        predictions = self.model.predict_entities(
-            text_for_ner, self.labels, threshold=self.threshold
-        )
+        predictions = [
+            pred
+            for window in split_into_windows(text_for_ner, self.window_words)
+            for pred in self.model.predict_entities(window, self.labels, threshold=self.threshold)
+        ]
 
         entities_dict: Dict[Tuple[str, str], Entity] = {}
 
@@ -143,6 +190,8 @@ class GlinerInferenceService(InferenceService):
             if is_low_value_entity_name(span_text):
                 continue
             entity_type = pred["label"].upper()
+            score = pred.get("score")
+            score = round(float(score), 4) if score is not None else None
 
             key = (span_text, entity_type)
 
@@ -154,10 +203,15 @@ class GlinerInferenceService(InferenceService):
                     type=entity_type,
                     mentions=[chunk.id],
                     extraction_method="gliner",
+                    # confianza del modelo (máxima entre las menciones del chunk)
+                    quality_score=score,
                 )
                 entities_dict[key] = entity
             else:
-                entities_dict[key].add_mention(chunk.id)
+                existing = entities_dict[key]
+                existing.add_mention(chunk.id)
+                if score is not None and (existing.quality_score or 0.0) < score:
+                    existing.quality_score = score
 
         entities = list(entities_dict.values())
         logger.debug(f"Extracted {len(entities)} entities from chunk {chunk.id}")

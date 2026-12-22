@@ -194,6 +194,20 @@ class Settings(BaseSettings):
             "Si None, usa DEFAULT_LABELS de GlinerInferenceService (genéricos)."
         ),
     )
+    inference_gliner_threshold: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="Umbral de confianza de GLiNER (inference_mode='gliner').",
+    )
+    inference_gliner_window_words: int = Field(
+        default=64,
+        ge=0,
+        description=(
+            "Palabras máximas por ventana de oraciones que se pasa a GLiNER; 0 pasa el "
+            "chunk entero (GLiNER lo trunca a su max_len)."
+        ),
+    )
     inference_model_budget: Literal["economy", "balanced", "quality"] = Field(
         default="balanced",
         description="Cost/quality policy for multi-step inference (document context, domain questions, extraction)",
