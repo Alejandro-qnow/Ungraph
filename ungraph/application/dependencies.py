@@ -315,14 +315,36 @@ def _create_hybrid_inference_service(settings: Settings, language: str = "en") -
     )
 
     relation_extractor = None
+    reliability = None
     queue_dir = getattr(settings, "inference_hybrid_queue_dir", None)
     if queue_dir:
         queue = JsonlRelationTaskQueue(queue_dir)
         queue.register_schema(schema)
         relation_extractor = DeferredRelationExtractor(queue)
+        reliability = _type_reliability_from_queue(queue)
     else:
         logger.info("Modo hybrid sin inference_hybrid_queue_dir: solo se extraen entidades.")
-    return HybridInferenceService(extractors, relation_extractor, schema)
+    return HybridInferenceService(
+        extractors, relation_extractor, schema, **_hybrid_reliability_kwargs(settings, reliability)
+    )
+
+
+def _type_reliability_from_queue(queue: Any):
+    """Fiabilidad por tipo a partir de las revisiones de la cola; None si no hay ninguna."""
+    from ungraph.infrastructure.services.hybrid_inference_service import TypeReliability
+
+    reviews = queue.list_reviews() if hasattr(queue, "list_reviews") else []
+    if not reviews:
+        return None
+    return TypeReliability.from_verdicts((r.type, r.correct) for r in reviews)
+
+
+def _hybrid_reliability_kwargs(settings: Settings, reliability: Any) -> dict:
+    return {
+        "type_reliability": reliability,
+        "min_type_reliability": getattr(settings, "inference_hybrid_min_type_reliability", 0.6),
+        "min_type_reviews": getattr(settings, "inference_hybrid_min_type_reviews", 5),
+    }
 
 
 def create_apply_deferred_relations_use_case(
@@ -349,7 +371,9 @@ def create_apply_deferred_relations_use_case(
         raise ValueError("inference_hybrid_queue_dir no está definido")
     queue = JsonlRelationTaskQueue(queue_dir)
     schema = queue.get_schema(getattr(settings, "inference_hybrid_schema_id", "default") or "default")
-    service = HybridInferenceService([_NoEntities()], None, schema)
+    service = HybridInferenceService(
+        [_NoEntities()], None, schema, **_hybrid_reliability_kwargs(settings, _type_reliability_from_queue(queue))
+    )
     if chunk_repository is None:
         chunk_repository = Neo4jChunkRepository(database=database)
     return ApplyDeferredRelationsUseCase(service, queue, chunk_repository)

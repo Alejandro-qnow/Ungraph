@@ -208,6 +208,20 @@ class Settings(BaseSettings):
         default="default",
         description="Modo 'hybrid': identificador del esquema de relaciones registrado en la cola.",
     )
+    inference_hybrid_min_type_reliability: float = Field(
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Modo 'hybrid': si la cola tiene revisiones, una relación es 'Curated' solo si "
+            "la fiabilidad de su tipo (aciertos de revisión, suavizada) llega a este valor."
+        ),
+    )
+    inference_hybrid_min_type_reviews: int = Field(
+        default=5,
+        ge=1,
+        description="Modo 'hybrid': revisiones mínimas de un tipo antes de considerarlo fiable.",
+    )
     inference_hybrid_use_gliner: bool = Field(
         default=True,
         description=(

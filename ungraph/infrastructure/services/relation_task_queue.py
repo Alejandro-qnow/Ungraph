@@ -88,6 +88,20 @@ class SubmittedRelation:
 
 
 @dataclass
+class RelationReview:
+    """Veredicto de un crítico (agente o persona) sobre una relación propuesta."""
+
+    task_id: str
+    head: str
+    type: str
+    tail: str
+    correct: bool
+    reviewer: str = ""
+    note: str = ""
+    reviewed_at: str = field(default_factory=_now)
+
+
+@dataclass
 class RelationSubmission:
     task_id: str
     relations: List[SubmittedRelation]
@@ -250,6 +264,20 @@ class JsonlRelationTaskQueue:
 
     def get_submission(self, task_id: str) -> Optional[RelationSubmission]:
         return self._submissions().get(task_id)
+
+    # -- revisiones -------------------------------------------------------------
+    def submit_review(self, review: RelationReview) -> None:
+        if review.task_id not in self._tasks():
+            raise KeyError(f"tarea desconocida: {review.task_id}")
+        self._append("reviews", asdict(review))
+
+    def list_reviews(self) -> List[RelationReview]:
+        """Veredictos vigentes: si una misma relación se revisa dos veces, vale el último."""
+        latest: Dict[Any, RelationReview] = {}
+        for d in self._read("reviews"):
+            r = RelationReview(**d)
+            latest[(r.task_id, r.head, r.type, r.tail)] = r
+        return list(latest.values())
 
     # -- aplicación al grafo ----------------------------------------------------
     def _submission_seq(self) -> Dict[str, int]:

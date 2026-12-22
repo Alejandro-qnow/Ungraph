@@ -42,6 +42,12 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   ruta síncrona. La cola registra qué respuesta se aplicó; una respuesta nueva se vuelve
   a aplicar.
 - Neo4j guarda `evidence` en las relaciones inferidas.
+- Zona gris del modo `hybrid`: `RelationReview` y `JsonlRelationTaskQueue.submit_review` /
+  `list_reviews` registran veredictos de un crítico; `TypeReliability` aprende de ellos
+  la fiabilidad de cada tipo de relación. Con revisiones, `Curated` exige un tipo revisado
+  y fiable (`inference_hybrid_min_type_reliability`, `inference_hybrid_min_type_reviews`),
+  y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
+  por reglas se guardan con `extraction_method="hybrid:rule"`.
 - `ungraph.evaluation.redfm`: cargador del formato RED^FM (Babelscape), con pasajes en
   varios idiomas, entre ellos español. Ungraph no distribuye los datos.
 

@@ -529,3 +529,104 @@ def test_apply_deferred_relations_verifies_saves_and_marks(tmp_path):
     assert uc.execute().tasks_applied == 0  # ya aplicada
     queue.submit(RelationSubmission(task.task_id, []))
     assert queue.stats()["unapplied"] == 1  # una respuesta nueva vuelve a aplicarse
+
+
+# -- zona gris: fiabilidad por tipo aprendida de revisiones ------------------------
+
+
+def test_type_reliability_scores_and_priority():
+    from ungraph.infrastructure.services.hybrid_inference_service import TypeReliability
+
+    rel = TypeReliability.from_verdicts(
+        [("Born In", True)] * 4 + [("born in", False)] + [("genre", False)] * 5
+    )
+    assert rel.reviews("born in") == 5 and rel.score("born in") == pytest.approx(5 / 7)
+    assert rel.is_reliable("born in", 0.6, 5) and not rel.is_reliable("genre", 0.6, 5)
+    assert not rel.is_reliable("born in", 0.6, 6)  # pocas revisiones
+    assert rel.review_priority("unseen", 5) > rel.review_priority("born in", 5)
+
+
+def test_reliability_decides_curated_and_marks_derived(tmp_path):
+    from ungraph.infrastructure.services.hybrid_inference_service import TypeReliability
+
+    schema = RelationSchema(
+        "s",
+        ("born in", "birthplace of", "genre"),
+        inverses={"born in": "birthplace of"},
+    )
+    reliability = TypeReliability.from_verdicts(
+        [("born in", True)] * 6 + [("genre", False)] * 6
+    )
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada", "London", "poetry"])],
+        None,
+        schema,
+        type_reliability=reliability,
+    )
+    chunk = Chunk(
+        id="c1", page_content="Ada was born in London and wrote poetry.", metadata={}
+    )
+    ents = svc.extract_entities(chunk)
+    subs = parse_submitted_relations(
+        [
+            {
+                "head": "Ada",
+                "type": "born in",
+                "tail": "London",
+                "evidence": "Ada was born in London",
+            },
+            {
+                "head": "Ada",
+                "type": "genre",
+                "tail": "poetry",
+                "evidence": "Ada was born in London and wrote poetry",
+            },
+        ]
+    )
+    rels = {
+        r.relation_type: r for r in svc.relations_from_submission(chunk, ents, subs)
+    }
+    assert (
+        rels["born in"].curation_state == CURATED
+        and rels["born in"].extraction_method == "hybrid"
+    )
+    assert rels["genre"].curation_state == EXTRACTED  # tipo revisado y poco fiable
+    # la inversa no tiene revisiones: zona gris, marcada como derivada
+    assert rels["birthplace of"].curation_state == EXTRACTED
+    assert rels["birthplace of"].extraction_method == "hybrid:rule"
+    order = [r.relation_type for r in svc.review_order(list(rels.values()))]
+    assert order == ["birthplace of", "genre"]
+
+
+def test_queue_reviews_feed_the_factory(tmp_path, monkeypatch):
+    from ungraph.application import dependencies
+    from ungraph.core.configuration import Settings
+    from ungraph.infrastructure.services.relation_task_queue import RelationReview
+
+    monkeypatch.setattr(
+        dependencies,
+        "_hybrid_entity_extractors",
+        lambda s, lang: [_FixedEntities(["Ada", "London"])],
+    )
+    settings = Settings(
+        inference_mode="hybrid",
+        inference_hybrid_queue_dir=str(tmp_path),
+        inference_hybrid_relation_types=["born in"],
+        inference_hybrid_min_type_reviews=2,
+    )
+    svc = dependencies.create_inference_service(settings)
+    assert svc.type_reliability is None  # sin revisiones, se mantiene la regla anterior
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    svc.extract_relations(chunk, svc.extract_entities(chunk))
+    queue = JsonlRelationTaskQueue(tmp_path)
+    [task] = queue.list_pending()
+    queue.submit_review(RelationReview(task.task_id, "Ada", "born in", "London", False))
+    queue.submit_review(
+        RelationReview(task.task_id, "Ada", "born in", "London", True)
+    )  # corrige
+    queue.submit_review(RelationReview(task.task_id, "Ada", "born in", "Paris", True))
+    assert len(queue.list_reviews()) == 2
+    svc = dependencies.create_inference_service(settings)
+    assert svc.type_reliability.reviews("born in") == 2
+    with pytest.raises(KeyError):
+        queue.submit_review(RelationReview("nope", "a", "born in", "b", True))
