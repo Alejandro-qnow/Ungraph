@@ -188,7 +188,7 @@ def _critique_and_persist_pairs(
     Compartido por ``discover_knowledge`` (candidatos por regla estructural) y
     ``critique_candidate_links`` (candidatos propuestos por un agente externo) --
     **mismo harness, misma persistencia, mismo contrato de salida** para que ambos
-    mecanismos sean comparables bajo la misma Y (ver docs/concepts/knowledge-discovery.md).
+    mecanismos sean comparables bajo la misma Y (ver docs/concepts/sp-scope.md).
     """
     from uuid import uuid4
 
@@ -269,7 +269,7 @@ def discover_knowledge(
 ) -> Dict[str, Any]:
     """Genera y critica hipótesis de descubrimiento (conocimiento NO visto).
 
-    Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta.
+    Ver ``docs/concepts/sp-scope.md`` para la definición estricta.
     Tres fuentes de candidatos posibles (``mechanism``), **mismo gate** para las tres:
 
     - ``"common_neighbors"`` (default): pares de :Entity sin arista directa que
@@ -384,7 +384,7 @@ def critique_candidate_links(
     de una regla estructural fija. Permite comparar, bajo la misma Y
     (``curation_drift`` filtrado por ``extraction_method``), si un mecanismo
     agéntico encuentra candidatos D3+ que el mecanismo estructural no alcanza
-    (ver docs/concepts/knowledge-discovery.md).
+    (ver docs/concepts/sp-scope.md).
 
     Args:
         pairs: ``[{"source": str, "target": str, "rationale"?: str}, ...]`` --

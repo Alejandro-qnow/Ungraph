@@ -1,7 +1,7 @@
 """
 Razonamiento multi-hop sobre el grafo ya construido (lectura, no crea nada).
 
-Ver ``docs/concepts/knowledge-discovery.md``: razonar != descubrir. Esto responde
+Ver ``docs/concepts/sp-scope.md``: razonar != descubrir. Esto responde
 "¿cómo se conectan A y C?" devolviendo el camino real (entidades + tipos de relación)
 entre hechos YA verificados, como evidencia explicable -- nunca asume ni persiste una
 arista directa aunque exista un camino corto.

@@ -17,7 +17,6 @@ exclude_docs: |
   product/**
   validation/**
   archive/**
-  concepts/knowledge-discovery.md
 
 theme:
   name: material

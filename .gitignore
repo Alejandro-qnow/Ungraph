@@ -40,6 +40,7 @@ docs/product/
 docs/validation/
 ungraph/notebooks/research/
 ungraph/notebooks/_notebook_crawl_demo/
+docs/concepts/knowledge-discovery.md
 # Runners de investigación (apuntan a corpus privados): solo locales.
 scripts/benchmark_orientation_vs_raw.py
 scripts/build_staging.py

@@ -1,7 +1,7 @@
 """
 Generación determinista de candidatos de descubrimiento (conocimiento NO visto).
 
-Ver ``docs/concepts/knowledge-discovery.md`` para la definición estricta. Resumen:
+Ver ``docs/concepts/sp-scope.md`` para la definición estricta. Resumen:
 un candidato cuenta como "nuevo" si (a) no existe ya como arista, (b) no co-ocurre
 en ningún chunk ya ingerido (si co-ocurriera sería un gap de extracción, no un
 descubrimiento), y (c) se genera por una regla estructural auditable sobre el grafo
@@ -92,8 +92,7 @@ def find_topological_candidates(
 
     Generaliza ``find_common_neighbor_candidates`` (conteo artesanal) con
     ``gds.nodeSimilarity`` (Jaccard sobre vecinos compartidos, server-side en
-    Neo4j) -- ver docs/concepts/knowledge-discovery.md "Tercera fuente de
-    candidatos: topológica". Requiere el plugin GDS en el servidor Neo4j (no
+    Neo4j), como tercera fuente de candidatos (topológica). Requiere el plugin GDS en el servidor Neo4j (no
     agrega dependencia Python); si no está disponible, degrada con gracia
     devolviendo una lista vacía (mismo patrón que
     ``GDSService._check_gds_available``) -- Ungraph nunca exige GDS.
@@ -382,7 +381,7 @@ def find_embedding_bridge_candidates(
     la ingesta) es semánticamente cercano. Es el caso "se parecen por significado
     pero el grafo no los conecta" -- ningún mecanismo de descubrimiento anterior
     mira la geometría del embedding, solo la estructura del grafo. Familia
-    ``discovery_semantic`` (ver docs/concepts/knowledge-discovery.md).
+    ``discovery_semantic`` (ver docs/concepts/sp-scope.md).
 
     Acotado por costo: solo compara las ``top_per_community`` entidades (por span
     multi-documento) de cada comunidad, no todas -- evita O(n^2) sobre miles de
