@@ -339,3 +339,47 @@ def test_restrict_gold_and_views():
     assert out["views"]["sin_london"]["relations_typed"]["recall"] == 1.0
     with pytest.raises(ValueError):
         run_extraction_eval(None, [doc], lambda d: d, method="none", progress=False)
+
+
+def test_redfm_loader_groups_by_uri_and_filters_votes(tmp_path):
+    from ungraph.evaluation.redfm import load_redfm, redfm_relation_types
+
+    ada = {"uri": "Q7259", "surfaceform": "Ada Lovelace", "type": "PER"}
+    lon = {"uri": "Q84", "surfaceform": "Londres", "type": "LOC"}
+    row = {
+        "docid": "1",
+        "title": "Ada",
+        "text": "Ada Lovelace nació en Londres. Lovelace escribió notas.",
+        "entities": [
+            ada,
+            lon,
+            {"uri": "Q7259", "surfaceform": "Lovelace", "type": "PER"},
+            {"uri": "None", "surfaceform": "notas", "type": "Concept"},
+        ],
+        "relations": [
+            {
+                "subject": ada,
+                "object": lon,
+                "predicate": {"surfaceform": "place of birth"},
+                "answer_true": 3,
+            },
+            {
+                "subject": lon,
+                "object": ada,
+                "predicate": {"surfaceform": "residence"},
+                "answer_true": 1,
+            },
+        ],
+    }
+    path = tmp_path / "es.jsonl"
+    path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    [doc] = load_redfm(path)
+    assert {e.mentions for e in doc.entities} == {
+        ("Ada Lovelace", "Lovelace"),
+        ("Londres",),
+        ("notas",),
+    }
+    assert len(doc.relations) == 2
+    [strict] = load_redfm(path, min_true_votes=2)
+    assert [r.type for r in strict.relations] == ["place of birth"]
+    assert redfm_relation_types([doc]) == ["place of birth", "residence"]
