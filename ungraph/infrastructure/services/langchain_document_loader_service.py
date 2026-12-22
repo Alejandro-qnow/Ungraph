@@ -13,6 +13,7 @@ from ungraph.domain.services.document_loader_service import DocumentLoaderServic
 from ungraph.domain.entities.document import Document
 from ungraph.domain.value_objects.document_type import DocumentType
 from ungraph.domain.value_objects.web_document import ExtractionRecipe
+from ungraph.domain.value_objects import notebook as nbk
 from ungraph.infrastructure.services.html_cir_extractor import extract_web_document
 
 # Imports de LangChain (infrastructure puede usar frameworks)
@@ -45,21 +46,23 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
     - Word (.doc, .docx)
     - PDF (.pdf) usando langchain-docling (IBM Docling)
     - HTML (.html, .htm) vía CIR (extracción estructurada y markdown outline)
+    - Notebooks Jupyter (.ipynb, nbformat v4): una celda = un Document
     """
     
     def __init__(self, text_cleaning_service=None):
         """
         Inicializa el servicio.
-        
+
         Args:
             text_cleaning_service: Servicio opcional para limpiar texto
         """
         self.text_cleaning_service = text_cleaning_service
+        self._docling_converter = None  # lazy, compartido entre llamadas a _load_pdf
     
     def supports(self, file_path: Path) -> bool:
         """Verifica si puede cargar el tipo de archivo."""
         suffix = file_path.suffix.lower()
-        supported = ['.md', '.markdown', '.txt', '.doc', '.docx', '.html', '.htm']
+        supported = ['.md', '.markdown', '.txt', '.doc', '.docx', '.html', '.htm', '.ipynb']
         if DOCLING_AVAILABLE:
             supported.append('.pdf')
         return suffix in supported
@@ -84,6 +87,10 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
             return self._load_word(file_path, clean)
         elif suffix == '.pdf':
             return self._load_pdf(file_path, clean)
+        elif suffix == '.ipynb':
+            return self._load_notebook(
+                file_path, clean, max_output_chars=kwargs.get("max_output_chars", 2000)
+            )
         elif suffix in ('.html', '.htm'):
             recipe = kwargs.get("extraction_recipe")
             if recipe is not None and not isinstance(recipe, ExtractionRecipe):
@@ -126,6 +133,89 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
 
         logger.info(f"Archivo cargado exitosamente. Documentos generados: {len(documents)}")
         return documents
+
+    def _load_notebook(
+        self, file_path: Path, clean: bool, max_output_chars: int = 2000
+    ) -> List[Document]:
+        """Carga un notebook .ipynb: una celda no vacía = un Document (en orden).
+
+        Metadatos escalares por página: cell_index (índice original), cell_type,
+        execution_count, cell_language, has_output, has_image_output,
+        has_error_output, section, section_level. Más, en todas las páginas, las
+        huellas ``notebook_source_sha256`` / ``notebook_outputs_sha256``.
+        El código nunca pasa por el servicio de limpieza (rompería la sangría).
+        """
+        logger.info(f"Cargando notebook: {file_path}")
+        nb = nbk.read_notebook(file_path)
+        lang = nbk.notebook_language(nb)
+        fingerprints = nbk.notebook_fingerprints(nb)
+        cells = nb["cells"]
+        section, level = None, None
+        documents: List[Document] = []
+
+        for idx, cell in enumerate(cells):
+            ctype = cell.get("cell_type", "raw")
+            source = nbk.cell_source(cell)
+            if ctype == "markdown":
+                section, level = nbk.parse_heading(source, (section, level))
+            if not source.strip():
+                continue  # celda vacía: se omite, cell_index conserva el original
+
+            texts, has_image, has_error = (
+                nbk.cell_text_outputs(cell) if ctype == "code" else ([], False, False)
+            )
+            if ctype == "code":
+                content = self._format_code_cell(source, lang, texts, max_output_chars)
+            else:
+                content = source
+                if clean and self.text_cleaning_service:
+                    content = self.text_cleaning_service.clean(content)
+                if not content.strip():
+                    continue
+
+            documents.append(
+                Document.create(
+                    content=content,
+                    filename=file_path.name,
+                    file_type=DocumentType.NOTEBOOK.value,
+                    metadata={
+                        "file_path": str(file_path),
+                        "cell_index": idx,
+                        "cell_type": ctype,
+                        "execution_count": cell.get("execution_count") if ctype == "code" else None,
+                        "cell_language": lang if ctype == "code" else None,
+                        "has_output": bool(cell.get("outputs")) if ctype == "code" else False,
+                        "has_image_output": has_image,
+                        "has_error_output": has_error,
+                        "section": section,
+                        "section_level": level,
+                        "notebook_cell_count": len(cells),
+                        **fingerprints,
+                    },
+                )
+            )
+
+        if not documents:
+            raise ValueError(f"Notebook sin contenido: {file_path}")
+        logger.info(f"Notebook cargado. Páginas (celdas) generadas: {len(documents)}")
+        return documents
+
+    @staticmethod
+    def _format_code_cell(
+        source: str, lang: str, texts: List[str], max_output_chars: int
+    ) -> str:
+        """Código en bloque cercado + salidas de texto (truncadas) bajo ``Salida:``."""
+        fence = "```"
+        while fence in source:
+            fence += "`"
+        parts = [f"{fence}{lang}\n{source.rstrip()}\n{fence}"]
+        out = "\n".join(t.rstrip("\n") for t in texts if t and t.strip())
+        if out:
+            if max_output_chars is not None and len(out) > max_output_chars:
+                omitted = len(out) - max_output_chars
+                out = out[:max_output_chars] + f"\n[... salida truncada: {omitted} caracteres omitidos]"
+            parts.append("Salida:\n" + out)
+        return "\n".join(parts)
 
     def _load_html(
         self,
@@ -275,14 +365,21 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         
         Docling proporciona mejor extracción de texto y metadatos que otros loaders,
         incluyendo información sobre estructura del documento, tablas, imágenes, etc.
-        
+
+        Reusa un ``DocumentConverter`` compartido entre llamadas (creado una sola
+        vez, lazy) en vez de dejar que ``DoclingLoader`` inicialice el pipeline
+        completo (modelos de layout/tabla/OCR) en cada PDF -- confirmado en
+        logs reales que esa reinicialización agrega ~3-5s de overhead puro por
+        documento antes de la conversión real, sobre todo relevante al procesar
+        decenas de PDFs en lote (``scripts/extract_corpus_pdfs.py``).
+
         Args:
             file_path: Ruta al archivo PDF
             clean: Si True, limpia el texto antes de procesar
-        
+
         Returns:
             Lista de Document entities
-        
+
         Raises:
             ImportError: Si langchain-docling no está instalado
             RuntimeError: Si hay un error al cargar el PDF
@@ -292,12 +389,15 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
                 "langchain-docling no está instalado. "
                 "Instala con: pip install langchain-docling"
             )
-        
+
         logger.info(f"Cargando archivo PDF con Docling: {file_path}")
-        
+
         try:
-            # DoclingLoader puede tomar parámetros opcionales para configuración
-            loader = DoclingLoader(str(file_path))
+            if self._docling_converter is None:
+                from docling.document_converter import DocumentConverter
+
+                self._docling_converter = DocumentConverter()
+            loader = DoclingLoader(str(file_path), converter=self._docling_converter)
             langchain_docs = loader.load()
             
             documents = []

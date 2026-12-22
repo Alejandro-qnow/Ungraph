@@ -18,6 +18,7 @@ class DocumentType(Enum):
     HTML = "html"
     CSV = "csv"
     XLSX = "xlsx"
+    NOTEBOOK = "notebook"
     
     @classmethod
     def from_filename(cls, filename: str) -> "DocumentType":
@@ -49,6 +50,8 @@ class DocumentType(Enum):
             return cls.CSV
         elif filename_lower.endswith(('.xlsx', '.xls')):
             return cls.XLSX
+        elif filename_lower.endswith('.ipynb'):
+            return cls.NOTEBOOK
         else:
             raise ValueError(f"Tipo de archivo no reconocido: {filename}")
 
