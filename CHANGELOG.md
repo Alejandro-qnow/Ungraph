@@ -49,6 +49,9 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   (`inference_hybrid_min_curated_score`, `inference_hybrid_min_type_reviews`),
   y `HybridInferenceService.review_order` prioriza qué revisar. Las relaciones derivadas
   por reglas se guardan con `extraction_method="hybrid:rule"`.
+- `RelationTask.compact_candidates()` y `CandidateEntity.support`: las candidatas en una
+  lista corta para un prompt (`"nombre (TIPO)"`, o solo `"nombre"` para las de apoyo),
+  alrededor de la mitad de largo que serializarlas como objetos.
 - `NounPhraseCandidateService` (experimental) e `inference_hybrid_noun_phrases`: frases
   nominales de spaCy, y su extensión con `de` / `of`, como entidades candidatas del modo
   `hybrid`, para que conceptos comunes y nombres compuestos puedan entrar en relaciones.
@@ -70,6 +73,8 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   las menciones del chunk); antes se descartaba.
 
 ### Fixed
+- `hybrid`: el router ya no cuenta las candidatas de apoyo (frases nominales) para decidir
+  si un chunk se escala; con ellas casi todo chunk llegaba al extractor de relaciones.
 - `hybrid`: con revisiones en la cola, una relación podía quedar `Curated` sin que sus
   extremos aparecieran en la evidencia; la fiabilidad por tipo ahora solo restringe, y
   `Curated` sigue exigiendo la verificación textual.

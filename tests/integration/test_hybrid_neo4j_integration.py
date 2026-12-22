@@ -37,7 +37,7 @@ from ungraph.infrastructure.services.relation_task_queue import (
 
 pytestmark = pytest.mark.integration
 
-TEXT = "Ada lived in the old house near a garden."
+TEXT = "Ada lived in the old house in London near a garden."
 SCHEMA = RelationSchema("s", ("located in",))
 ANSWER = [
     {
@@ -68,7 +68,7 @@ class _Names:
 
 def _extractors():
     return [
-        _Names(["Ada"]),
+        _Names(["Ada", "London"]),
         _Names(["old house", "garden"], method="noun_phrase", etype="CONCEPT"),
     ]
 
@@ -116,7 +116,7 @@ def test_hybrid_sync_persists_relation_with_evidence(neo4j_clean_bundle):
     repo.save_relations(rels)
 
     entities, saved = _graph(neo4j_clean_bundle)
-    assert entities == ["Ada", "old house"]  # "garden" no entra en el grafo
+    assert entities == ["Ada", "London", "old house"]  # "garden" no entra
     assert saved == [
         {
             "head": "Ada",
@@ -141,7 +141,7 @@ def test_hybrid_deferred_relation_reaches_graph(neo4j_clean_bundle, tmp_path):
     ents = svc.extract_entities(chunk)
     assert svc.extract_relations(chunk, ents) == []
     repo.save_facts(svc.infer_facts(chunk, entities=ents))
-    assert _graph(neo4j_clean_bundle) == (["Ada"], [])
+    assert _graph(neo4j_clean_bundle) == (["Ada", "London"], [])
 
     # el agente responde después; la aplicación diferida guarda el extremo que faltaba
     [task] = queue.list_pending()
@@ -150,7 +150,7 @@ def test_hybrid_deferred_relation_reaches_graph(neo4j_clean_bundle, tmp_path):
     assert use_case.execute().relations_saved == 1
 
     entities, saved = _graph(neo4j_clean_bundle)
-    assert entities == ["Ada", "old house"]
+    assert entities == ["Ada", "London", "old house"]
     assert [(r["head"], r["tail"], r["chunk"]) for r in saved] == [
         ("Ada", "old house", "hyb-def-1")
     ]
@@ -159,4 +159,4 @@ def test_hybrid_deferred_relation_reaches_graph(neo4j_clean_bundle, tmp_path):
     queue.submit(RelationSubmission(task.task_id, parse_submitted_relations(ANSWER)))
     use_case.execute()
     entities, saved = _graph(neo4j_clean_bundle)
-    assert entities == ["Ada", "old house"] and len(saved) == 1
+    assert entities == ["Ada", "London", "old house"] and len(saved) == 1

@@ -47,6 +47,9 @@ class CandidateEntity:
     name: str
     type: str
     score: Optional[float] = None
+    # candidata de apoyo (p. ej. una frase nominal): sirve de extremo, pero no es una
+    # entidad con nombre ni cuenta para decidir si un chunk se escala
+    support: bool = False
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,15 @@ class RelationTask:
     schema_id: str
     created_at: str = field(default_factory=_now)
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def compact_candidates(self) -> List[str]:
+        """Candidatas en una lista corta para un prompt: ``"nombre (TIPO)"`` para las
+        entidades con nombre y solo ``"nombre"`` para las de apoyo. Ocupa alrededor de la
+        mitad que serializar cada candidata como objeto."""
+        return [
+            e.name if e.support or not e.type else f"{e.name} ({e.type})"
+            for e in self.entities
+        ]
 
 
 @dataclass(frozen=True)
