@@ -72,7 +72,7 @@ chunks = ungraph.ingest_document(
 )
 ```
 
-`quality_score` / `alternatives` son salida del recomendador, no validación PRODUCT [§5](../product/PRODUCT.md).
+`quality_score` / `alternatives` son salida del recomendador, no una validación.
 
 ## Formatos
 
@@ -126,9 +126,9 @@ Concepto: [`../concepts/sp-lexical-graphs.md`](../concepts/sp-lexical-graphs.md)
 | | |
 |--|--|
 | **is** | Slot configurado por `UNGRAPH_INFERENCE_MODE`: `ner` (default), `pattern`, `llm` (requiere OpenAI/`UNGRAPH_OPENAI_*`); ver configuración |
-| **will be** | `hybrid` (NER+LLM) — `NotImplementedError` hoy; depuración EVI / beliefs first-class — [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md) |
+| **will be** | `hybrid` (NER+LLM) — `NotImplementedError` hoy; depuración EVI / beliefs first-class |
 
-No confundir “hubo extracción NER/LLM” con “conocimiento validado” (PRODUCT §5).
+No confundir “hubo extracción NER/LLM” con “conocimiento validado”.
 
 ## Solución de problemas
 

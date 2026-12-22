@@ -47,13 +47,3 @@ Interface   → búsqueda / GraphRAG / (MCP will be) sobre Neo4j
 - Contrato público: [`../api/sp-public-api.md`](../api/sp-public-api.md)
 
 Rutas de paquete solo como *probe*; la verdad del claim científico está en scorecards, no en el diagrama de carpetas.
-
-## Open claims (falseables)
-
-### Claim H_arch_slot_isolation
-
-- **Enunciado:** Mantener `InferenceService` (y entidades de artefacto) libres de Neo4j/LangChain en `domain/` permite swap de familia Infer sin reescribir Transform ni el scorecard.
-- **Predicción observable:** Family-wave `ner` vs `pattern` sobre la misma recipe Capa 0 cambia Y de capa B sin cambiar código de chunking/embed.
-- **Protocolo mínimo:** [`inference-slot.md`](inference-slot.md); [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md) (family-wave).
-- **Falsación:** Si para cambiar de familia hay que tocar persistencia o el contrato de `Chunk`/scorecard, el aislamiento de capas no sostiene el slot.
-- **Reproducibilidad:** Reports family-wave + inspección de dependencias de dominio (tests de arquitectura / review).

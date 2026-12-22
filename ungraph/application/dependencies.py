@@ -284,7 +284,7 @@ def create_inference_service(
     - inference_mode="gliner": GlinerInferenceService (NER zero-shot, tipos arbitrarios)
     - inference_mode="llm": LLMInferenceService (LLM-based, experimental)
     - inference_mode="none" (o "off"/"disabled"): None, sin fase Inference
-    - inference_mode="hybrid": NotImplementedError (planned for v0.2.0)
+    - inference_mode="hybrid": NotImplementedError (sin fecha; ver docs/concepts/inference-slot.md)
     
     Args:
         settings: Configuration settings. If None, loads from environment.
@@ -409,11 +409,11 @@ def create_inference_service(
             spacy_lexical_service=spacy_lex,
         )
     
-    # Hybrid mode (planned for v0.2.0)
+    # Hybrid mode: no implementado (sin versión comprometida)
     elif inference_mode == "hybrid":
         raise NotImplementedError(
-            "Hybrid inference mode (NER + LLM) is planned for v0.2.0. "
-            "Use 'ner' or 'llm' mode for now."
+            "Hybrid inference mode (NER + LLM) is not implemented. "
+            "Use 'ner', 'gliner', 'pattern' or 'llm'."
         )
     
     # Invalid mode

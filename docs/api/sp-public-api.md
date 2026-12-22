@@ -78,7 +78,7 @@ Equivalente: `from ungraph.reasoning import mine_knowledge, …`.
 
 ---
 
-### Ingesta por saber: `bulk_ingest_documents`, `IngestSession`, `delete_saber` (Unreleased)
+### Ingesta por saber: `bulk_ingest_documents`, `IngestSession`, `delete_saber` (desde 0.2.0)
 
 Un **saber** es un conjunto de documentos que se ingiere y se borra junto (p. ej. los docs
 de un repositorio). Todo es opcional: sin `saber_id`, `DocumentSpec` ni `properties` la

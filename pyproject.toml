@@ -87,13 +87,12 @@ cli = [
     "typer>=0.12.0",
 ]
 
-# Servidor MCP Neo4j para Cursor (stdio): mcp_servers/neo4j_ungraph/server.py
+# Dependencias para exponer Ungraph por MCP (experimental, sin servidor publicado)
 mcp = [
     "mcp>=1.2.0",
 ]
 
-# Servidor MCP semántico de Ungraph (ingest/search/mine_knowledge/infer...): mcp_servers/ungraph_mcp/ungraph_mcp_server.py
-# Fusionado desde el repo Ungraph-MCP el 2026-10-24; ya no depende de "ungraph" como paquete externo.
+# Dependencias de un servidor MCP con orquestación (experimental, sin servidor publicado)
 ungraph-mcp = [
     "fastmcp>=2.14.2",
     "langchain-mcp-adapters>=0.2.1",
@@ -171,10 +170,8 @@ exclude = [
     "ungraph/main.py",
 ]
 
-# Hatchling arma el sdist con TODO lo trackeado por git si no se restringe --
-# docs/, article/, benchmarks/, reports/, agent/, mcp_servers/, report-ui/ y
-# los _crawl_*/ nunca deben salir del repo local (ver .gitignore e incidente
-# 2026-11-30). Mismo alcance que el wheel: solo el paquete instalable.
+# Hatchling arma el sdist con todo lo versionado si no se restringe.
+# Mismo alcance que el wheel: solo el paquete instalable.
 [tool.hatch.build.targets.sdist]
 include = ["/ungraph/**", "/README.md", "/LICENSE", "/pyproject.toml"]
 exclude = [

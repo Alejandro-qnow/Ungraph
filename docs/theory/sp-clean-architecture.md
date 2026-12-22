@@ -6,7 +6,7 @@ Audiencia: developer / research. Vista de arquitectura de producto: [`../concept
 
 ## Motivation
 
-Si el dominio importa Neo4j o un LLM concreto, el **contrato de conocimiento candidato** (Chunk, Entity, Fact, `InferenceService`) se vuelve inseparable del adaptador. Entonces no se puede falsar H_I ni comparar familias Infer: cada cambio de motor reescribe “la verdad”. Clean Architecture (Martin; I26) interesa aquí como **protección del slot epistémico**, no como estética de carpetas.
+Si el dominio importa Neo4j o un LLM concreto, el **contrato de conocimiento candidato** (Chunk, Entity, Fact, `InferenceService`) se vuelve inseparable del adaptador. Entonces no se puede comparar ET contra ETI ni comparar familias Infer: cada cambio de motor reescribe “la verdad”. Clean Architecture (Martin; I26) interesa aquí como **protección del slot epistémico**, no como estética de carpetas.
 
 ## Theory
 
@@ -46,13 +46,3 @@ Linaje: I26 (*is* en producto). Contrasta con demos que acoplan LLM→Cypher→U
 - API estable: [`../api/sp-public-api.md`](../api/sp-public-api.md)
 
 Anti-patrón documental: copiar aquí guías de “cómo ingerir”. Anti-patrón de código: `IngestDocumentUseCase` instanciando `Neo4jChunkRepository` a mano dentro del caso de uso.
-
-## Open claims (falseables)
-
-### Claim H_ca_commensurable_infer
-
-- **Enunciado:** El aislamiento Clean Architecture del slot Infer es condición necesaria para que family-wave (`ner`/`pattern`/…) sea un experimento de familias y no un rewrite de persistencia.
-- **Predicción observable:** Misma predicción que H_arch_slot_isolation — swap de implementación de `InferenceService` sin cambio de scorecard ni de Transform.
-- **Protocolo mínimo:** Enlace a [`../concepts/sp-architecture.md`](../concepts/sp-architecture.md) Claim H_arch_slot_isolation y family-wave en [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md).
-- **Falsación:** Si cada familia nueva exige un repositorio o esquema Neo4j distinto *para el mismo artefacto*, el puerto de dominio no es el contrato real.
-- **Reproducibilidad:** Reports family-wave + review de imports en `domain/`.

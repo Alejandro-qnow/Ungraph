@@ -65,6 +65,12 @@ pip install ungraph[cli]
 pip install ungraph[infer]
 python -m spacy download en_core_web_sm  # or es_core_news_sm for Spanish
 
+# Zero-shot entity types (GLiNER, experimental): inference_mode="gliner"
+pip install ungraph[infer-gliner]
+
+# CSV / XLSX into the graph
+pip install ungraph[tabular]
+
 # Advanced search patterns (Neo4j GDS)
 pip install ungraph[gds]
 
@@ -209,6 +215,25 @@ for result in results:
     print(f"Content: {result.content}")
     print(f"Score: {result.score:.3f}")
 ```
+
+### Ingesting a knowledge base ("saber")
+
+A *saber* is a set of documents that is ingested, updated and deleted together (for example, the docs of a repository). Unchanged documents are skipped, changed ones replace their previous version.
+
+```python
+import ungraph
+from ungraph import DocumentSpec, IngestSession
+
+docs = [DocumentSpec("/repo/README.md", logical_name="README.md")]
+
+with IngestSession(inference_mode="none", embedding_offline="auto") as s:
+    s.ingest(docs, saber_id="my-repo")          # [(path, status, detail), ...]
+    s.list_saber_documents("my-repo")           # {logical_name: sha256}
+
+ungraph.delete_saber("my-repo")                 # removes everything the saber created
+```
+
+See the [public API](docs/api/sp-public-api.md) for `bulk_ingest_documents`, `properties=` and per-document deletion.
 
 ## Search Capabilities
 

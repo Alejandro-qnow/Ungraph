@@ -108,7 +108,7 @@ print(len(chunks))
 | | |
 |--|--|
 | **is** | `ingest_document(..., pattern=GraphPattern)` aceptado en API pública; default = `FILE_PAGE_CHUNK` |
-| **will be** | Patrones tipados de *conocimiento* como salida estable de Infer; sugerencia automática de esquema — [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), PRODUCT |
+| **will be** | Patrones tipados de *conocimiento* como salida estable de Infer; sugerencia automática de esquema |
 
 ## Reglas de validación (forma)
 

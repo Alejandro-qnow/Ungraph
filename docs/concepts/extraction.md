@@ -41,24 +41,5 @@ Extract en el whitepaper: *load and surface signals from sources* (docs, HTML, r
 - Extract alimenta **Transform** (chunks, embeddings, topología File–Page–Chunk). Lo tipado como Entity/Relation/Fact se mide hoy sobre el **slot Infer** — ver [`inference-slot.md`](inference-slot.md) y [`inference.md`](inference.md).
 - Scorecard: bloque **E** (`chunking_quality_score`, `n_chunks`) refleja calidad de unidades tras adquisición+segmentación; no confundir con recall de entidades (bloque T/I).
 - Patrones de grafo: consumidores de unidades ya adquiridas ([`sp-graph-patterns.md`](sp-graph-patterns.md)). Pasos de ingesta: [`../guides/sp-ingestion.md`](../guides/sp-ingestion.md) (no duplicar aquí).
-- Programa experimental: [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), [`../experiment/BENCHMARK_ETI_DOMAINS.md`](../experiment/BENCHMARK_ETI_DOMAINS.md).
 
 No afirmar en docs que Extract “ya depura” o que multimodal está en producción si no está medido en `main`.
-
-## Open claims (falseables)
-
-### Claim H_E_family_layout
-
-- **Enunciado:** Un Extract layout-aware (tablas/secciones) cambia la distribución de evidencia respecto a texto plano y mejora Y de hechos anclados en corpus con estructura rica, a igual Transform e Infer.
-- **Predicción observable:** En un fixture con tablas/HTML, `entity_recall` / `evidence_coverage` (o métrica de span gold de celdas) sube frente a loader texto-plano, con Infer y chunking fijos.
-- **Protocolo mínimo:** Corpus versionado con gold de celdas/secciones; dos loaders; wipe; misma recipe Capa 0 salvo Extract. Oleada cuando el dominio lo exija: [`PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md) / segundo dominio en benchmark.
-- **Falsación:** Si no hay diferencia significativa en unidades gold ni en Y ancladas, el layout Extract no se justifica en ese dominio (acotar).
-- **Reproducibilidad:** Fixture + `ExperimentRun` + scorecard; factor `extract_family` en DoE.
-
-### Claim H_E_vs_I_boundary
-
-- **Enunciado:** Reportar `extraction_method` en el artefacto Infer permite atribuir errores a familia de proposición sin culpar al loader.
-- **Predicción observable:** Swap solo `inference∈{ner,pattern}` a igual corpus/Transform mueve recall de grafo; swap solo loader (si no cambia texto efectivo) no.
-- **Protocolo mínimo:** Oleada-3 familias Infer sobre `capa0_artifact.json`; ver [`inference-slot.md`](inference-slot.md).
-- **Falsación:** Si `extraction_method` no correlaciona con diferencias de Y entre familias, la covariable no sirve para diagnóstico.
-- **Reproducibilidad:** Reports de family-wave; filas DoE con `inference` etiquetado.

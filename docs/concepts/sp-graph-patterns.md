@@ -39,14 +39,4 @@ Linaje: esquemas tipados en KBC / DeepDive (features → creencias; whitepaper E
 - **Léxico vs conocimiento:** File–Page–Chunk es grafo léxico ([`sp-lexical-graphs.md`](sp-lexical-graphs.md)), no WordNet ni KG de dominio.
 - **Interface:** patrones de retrieval (basic, parent–child, …) presuponen forma léxica/KG; detalle en [`../theory/sp-graphrag.md`](../theory/sp-graphrag.md), contrato en [`../api/sp-search-patterns.md`](../api/sp-search-patterns.md).
 - **Cómo crear/usar un patrón:** solo en [`../guides/sp-custom-patterns.md`](../guides/sp-custom-patterns.md) — aquí no hay tutorial API.
-- **Programa medible:** factorizar patrón/topología en DoE vía [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md) (H_chunk / Transform), no como marketing de “todos los patrones validados”.
-
-## Open claims (falseables)
-
-### Claim H_pattern_declarative
-
-- **Enunciado:** Fijar topología vía `GraphPattern` (frente a Cypher ad hoc equivalente) mejora reproducibilidad de métricas de Transform/Capa 0 a igual Extract e Infer.
-- **Predicción observable:** Con recipe Capa 0 congelada salvo forma del patrón, scorecards (`n_chunks`, integridad File–Page–Chunk, `evidence_coverage` estructural) coinciden entre corridas wipe/seed; la variante ad hoc sin patrón diverge o no audita propiedades requeridas.
-- **Protocolo mínimo:** Fixture de dominio P0; ingesta con `FILE_PAGE_CHUNK` vs script Cypher paralelo; comparar scorecard / integridad de secuencia. Enlace: [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), [`transformation.md`](transformation.md).
-- **Falsación:** Si ambas rutas producen grafos y Y idénticas *sin* contrato de propiedades/índices, o el patrón no bloquea formas inválidas, el claim de “ORM epistémico” queda acotado a ergonomía de código.
-- **Reproducibilidad:** `ExperimentRun` + patrón versionado (nombre + hash de definiciones) en metadata del run.
+- **Programa medible:** comparar patrón/topología con un diseño experimental (factor de Transform), no como marketing de “todos los patrones validados”.

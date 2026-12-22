@@ -36,7 +36,7 @@ Orden epistémico → interfaz:
 
 1. Materializar Capa 0 (ETI) — ver [`../concepts/eti-spine.md`](../concepts/eti-spine.md).
 2. Recuperar (Capa 1) sin redefinir facts anclados.
-3. Comparar Y de retrieval **aparte** de Y de Infer ([`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md)).
+3. Comparar Y de retrieval **aparte** de Y de Infer.
 
 | Patrón (referencia) | Prerrequisito típico | Estado (honesto) |
 |---------------------|----------------------|------------------|
@@ -46,13 +46,3 @@ Orden epistémico → interfaz:
 | Metadata / graph-enhanced / local / community | Grafo + (opcional) GDS | Parcial / exploratorio |
 
 Detalle de API y pasos: [`../api/`](../api/sp-public-api.md), [`../guides/search.md`](../guides/search.md). Grafo léxico: [`../concepts/sp-lexical-graphs.md`](../concepts/sp-lexical-graphs.md). Neo4j como store: [`sp-neo4j.md`](sp-neo4j.md).
-
-## Open claims (falseables)
-
-### Claim H_graphrag_interface
-
-- **Enunciado:** Variar solo factores de recuperación (k, text/vector/hybrid/pattern) con artefacto ETI congelado mueve Y de Capa 1 sin alterar la *existencia* de facts anclados de Capa 0.
-- **Predicción observable:** Métricas de facts/`evidence_coverage` estables ante swap de retrieval; hit@k o `answer_correctness` @ top-k pueden cambiar.
-- **Protocolo mínimo:** Bloquear `capa0_artifact.json`; factorizar solo retrieval; scorecard desagregado. Enlace: Claim H_spine_interface en [`../concepts/eti-spine.md`](../concepts/eti-spine.md), [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md).
-- **Falsación:** Si cambiar solo retrieval altera conteos de facts anclados sin re-ingesta, el aislamiento Interface↔ETI está roto.
-- **Reproducibilidad:** Filas DoE con factores de retrieval etiquetados.

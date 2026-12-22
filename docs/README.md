@@ -2,8 +2,7 @@
 
 Documentación de la librería Ungraph (grafos de conocimiento, ETI, GraphRAG como interfaz).
 
-**Principio rector de estructura:** [research/DOCUMENTARY_ZEN.md](research/DOCUMENTARY_ZEN.md)  
-(secuencia: fundamento → experimentación → medición → estandarización → uso).
+Orden de lectura: entender (fundamento) → estandarizar (API) → usar (guías y ejemplos).
 
 ## Sitio MkDocs
 
@@ -26,24 +25,17 @@ Entrada del sitio: [index.md](index.md). Config: `mkdocs.yml`.
 - [Espina ETI](concepts/eti-spine.md) · [Extracción](concepts/extraction.md) · [Transformación](concepts/transformation.md) · [Inferencia](concepts/inference.md)
 - [Slot Infer](concepts/inference-slot.md) · [Arquitectura](concepts/sp-architecture.md)
 - [Patrones de grafo](concepts/sp-graph-patterns.md) · [Grafos léxicos](concepts/sp-lexical-graphs.md)
-- [Research](research/README.md) · [Teoría GraphRAG](theory/sp-graphrag.md)
-
-### Experimentación
-- [Plan maestro](experiment/PLAN_MAESTRO.md)
-- [Benchmark ETI / DoE](experiment/BENCHMARK_ETI_DOMAINS.md)
-- [Roadmap nivel C](experiment/ROADMAP_LEVEL_C.md)
-
-### Medición
-- [Validación](validation/sp-validation_summary.md) — criterio de “validado”: [PRODUCT §5](product/PRODUCT.md)
+- [Alcance y límites](concepts/sp-scope.md) · [Teoría GraphRAG](theory/sp-graphrag.md)
 
 ### Estandarización
 - [API pública](api/sp-public-api.md) · [Configuración](api/sp-configuration.md)
 - [Patrones de búsqueda](api/sp-search-patterns.md)
 
-### Producto / ops (secundario)
-- [Producto](product/PRODUCT.md) · [Visión y tutoriales](product/VISION_AND_TUTORIALS.md)
+### Ops
 - [Flujo de trabajo](ops/DEVELOPMENT_WORKFLOW.md) · [CONTRIBUTING](../CONTRIBUTING.md)
 - [Instalación e inferencia](ops/INSTALLATION_INFERENCE.md)
 
 ### Archive
-- Checkpoints e históricos en [`archive/`](archive/) (fuera de nav principal).
+- Históricos en `archive/` (fuera del sitio).
+
+Cambios por versión: [`CHANGELOG.md`](../CHANGELOG.md).

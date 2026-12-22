@@ -3,7 +3,7 @@
 Índice de Jupyter notebooks versionados bajo `ungraph/notebooks/`.  
 Audiencia: developer / tutorial. Snippets cortos: [`sp-basic-examples.md`](sp-basic-examples.md), [`sp-advanced-examples.md`](sp-advanced-examples.md). Guías: [`../guides/sp-quickstart.md`](../guides/sp-quickstart.md).
 
-Los notebooks son **probes reproductibles** (celdas + Neo4j local). Ejecutar un notebook **no** cumple por sí solo el criterio de “validado” ([PRODUCT §5](../product/PRODUCT.md)); resultados confrontables van a `validation/` vía experiment.
+Los notebooks son **probes reproductibles** (celdas + Neo4j local). Ejecutar un notebook **no** valida por sí solo una capacidad.
 
 ## Prerrequisitos
 
@@ -41,7 +41,7 @@ Rutas relativas a la raíz del repositorio.
 | `ungraph/notebooks/3.2 Basic Retrieval Patterns.ipynb` | Retrieval básico | [búsqueda](../guides/search.md) |
 | `ungraph/notebooks/3.3 GraphRAG Retrieval Patterns.ipynb` | Patrones GraphRAG básicos | [sp-search-patterns](../api/sp-search-patterns.md) |
 | `ungraph/notebooks/3.4 Advanced GraphRAG Patterns.ipynb` | Patrones con extras | [sp-advanced-search-patterns](../api/sp-advanced-search-patterns.md) |
-| `ungraph/notebooks/4.1 Graph Visualization.ipynb` | Visualización (probe) | PRODUCT / ops (secundario) |
+| `ungraph/notebooks/4.1 Graph Visualization.ipynb` | Visualización (probe) | ops (secundario) |
 | `ungraph/notebooks/10.1_HTML_Documentation_Crawl_and_Graph.ipynb` | Crawl HTML → grafo | [ingesta](../guides/sp-ingestion.md) |
 
 Abrir uno concreto:
@@ -51,22 +51,6 @@ jupyter notebook "ungraph/notebooks/1.1 Document Ingestion Basics_.ipynb"
 ```
 
 **Resultado observable (típico 1.1):** chunks persistidos y al menos una búsqueda con hits.
-
-## Serie research (ETI × DoE × complejidad)
-
-Track: [`../experiment/RESEARCH_TRACK.md`](../experiment/RESEARCH_TRACK.md). Rama `feature/research-eti-complexity`.  
-Evidencia bajo `benchmarks/domains/knowledge_graphs/reports/research/` — **no** PRODUCT §5.
-
-| Notebook | Enfoque |
-|----------|---------|
-| `ungraph/notebooks/research/01_eti_pipeline_e2e.ipynb` | Pipeline ETI step-by-step |
-| `ungraph/notebooks/research/02_doe_doekit_screening.ipynb` | DoE doekit vía runner |
-| `ungraph/notebooks/research/03_measure_plot_scorecard.ipynb` | Medir Y + plots |
-| `ungraph/notebooks/research/04_complexity_bridge.ipynb` | Export F5 / proxy complejidad |
-
-```bash
-jupyter notebook ungraph/notebooks/research/
-```
 
 ## WIP / exploratorio
 
@@ -78,12 +62,9 @@ Prefijo `WIP_` = trayectoria o prototipo; **no** afirmar capacidad de producto.
 | `ungraph/notebooks/WIP_12_Image_Constructor_Protocols.ipynb` | Protocolos de construcción — exploratorio |
 | `ungraph/notebooks/WIP_13_Knowledge_Graph_as_Source.ipynb` | KG como fuente — exploratorio |
 
-Trayectoria medible: [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md), [PRODUCT §5](../product/PRODUCT.md).
-
 ## Otros notebooks en el repo (fuera de esta serie)
 
 - `tests/notebooks/Testing Graph Patterns.ipynb` — apoyo a tests.
-- `article/...` — material de artículo; no es contrato de librería.
 
 No sustituyen la API documentada en `docs/api/`.
 
@@ -92,11 +73,7 @@ No sustituyen la API documentada en `docs/api/`.
 | | |
 |--|--|
 | **is** | Serie numerada bajo `ungraph/notebooks/` ejecutable como probe local con Neo4j |
-| **will be** | Notebooks como artefacto de ExperimentRun auditado en `validation/`; WIP promovidos solo tras criterio §5 |
-
-## Open claims
-
-N/A. Este índice no formula hipótesis nuevas.
+| **will be** | Notebooks como artefacto de `ExperimentRun` auditable; WIP promovidos solo tras evaluación reproducible |
 
 ## Referencias
 

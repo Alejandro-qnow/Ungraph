@@ -132,9 +132,9 @@ Patrones avanzados (`graph_enhanced`, `local`, `community_summary`) requieren ex
 | | |
 |--|--|
 | **is** | Firmas anteriores en `main`; resultados normalizados a `SearchResult` |
-| **will be** | Ranking/scorecards confrontables (PRODUCT §5); más patrones de interface — [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md) |
+| **will be** | Ranking/scorecards confrontables; más patrones de interface |
 
-No afirmar “mejor precisión” sin ExperimentRun en `validation/`.
+No afirmar “mejor precisión” sin una evaluación reproducible (`ExperimentRun`).
 
 ## Práctica operativa
 

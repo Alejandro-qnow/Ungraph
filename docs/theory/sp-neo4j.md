@@ -2,7 +2,7 @@
 
 **Idioma:** español (canónico `sp-*`).
 
-Audiencia: research / developer. Espina: [`../concepts/eti-spine.md`](../concepts/eti-spine.md). Cypher operativo y patrones: skills/`guides` — esta página no es tutorial de Cypher.
+Audiencia: research / developer. Espina: [`../concepts/eti-spine.md`](../concepts/eti-spine.md). Cypher operativo y patrones: `guides/` — esta página no es tutorial de Cypher.
 
 ## Motivation
 
@@ -36,13 +36,3 @@ Provenance parcial hacia PROV-O (I14): ampliar linaje es trayectoria, no hecho m
 - GraphRAG como consumidor: [`sp-graphrag.md`](sp-graphrag.md).
 
 Ejemplos Cypher de índices o queries pertenecen a guías/API; aquí solo el rol epistémico.
-
-## Open claims (falseables)
-
-### Claim H_neo4j_store_not_knowledge
-
-- **Enunciado:** Un grafo Neo4j poblado solo con Transform (chunks + topología, `inference=none`) no alcanza las Y de hechos anclados de un grafo con Infer (`ner`) a igual corpus y Transform.
-- **Predicción observable:** Gate H_I — `ner` > `none` en recall anclado (seed KG).
-- **Protocolo mínimo:** [`../concepts/inference.md`](../concepts/inference.md) Claim H_I; [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md).
-- **Falsación:** Si `none` iguala o supera `ner` en facts anclados bajo corrida válida, “persistir en Neo4j” bastaría como conocimiento en ese dominio (acotar la tesis ETI).
-- **Reproducibilidad:** `hi_wave_verdict.json` + wipe/seed del dominio P0.

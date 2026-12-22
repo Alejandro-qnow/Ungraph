@@ -1,6 +1,6 @@
 # Tutoriales Ungraph (legacy → guías)
 
-Los tutoriales 1–3 clonaban tareas ya cubiertas en `guides/`. En Oleada 2 ZEN quedan como **stubs** hacia el how-to canónico. No hay dos canónicos en nav para la misma tarea.
+Los tutoriales 1–3 clonaban tareas ya cubiertas en `guides/`. Quedan como **stubs** hacia el how-to canónico. No hay dos canónicos en nav para la misma tarea.
 
 | Tarea | Stub tutorial | Canónico |
 |-------|---------------|----------|
@@ -20,4 +20,3 @@ Historiales: [`archive/tutoriales/`](../archive/tutoriales/).
 - [Patrones personalizados](../guides/sp-custom-patterns.md)
 - [API pública](../api/sp-public-api.md)
 - [Arquitectura](../concepts/sp-architecture.md)
-- [Principio ZEN](../research/DOCUMENTARY_ZEN.md)

@@ -129,7 +129,7 @@ for r in results:
 | `local` | `[gds]` | vecindario acotado |
 | `community_summary` | `[gds]` + GDS + comunidades | temas agrupados |
 
-No hay métricas de “precisión” en este contrato; evaluación medible → [`../experiment/PLAN_MAESTRO.md`](../experiment/PLAN_MAESTRO.md) / `validation/` bajo PRODUCT §5.
+No hay métricas de “precisión” en este contrato: comparar patrones exige un protocolo de evaluación propio, con preguntas y respuestas de referencia.
 
 ## Referencias
 
