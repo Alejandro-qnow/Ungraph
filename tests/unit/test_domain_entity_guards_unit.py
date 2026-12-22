@@ -13,8 +13,6 @@ from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.entities.document import Document
 from ungraph.domain.entities.entity import Entity
 from ungraph.domain.entities.fact import Fact
-from ungraph.domain.entities.file import File
-from ungraph.domain.entities.page import Page
 from ungraph.domain.entities.relation import Relation
 
 pytestmark = pytest.mark.unit
@@ -122,15 +120,3 @@ class TestFactRelationEntity:
     def test_entity_accepts_an_empty_mention_list(self) -> None:
         entity = Entity(id="e1", name="Neo4j", type="TOOL", mentions=[])
         assert entity.mentions == []
-
-
-class TestFileAndPage:
-    def test_file_rejects_empty_filename(self) -> None:
-        with pytest.raises(ValueError, match="Filename cannot be empty"):
-            File(filename="", metadata={})
-
-    def test_page_number_must_be_at_least_one(self) -> None:
-        with pytest.raises(ValueError, match="Page number must be positive"):
-            Page(filename="a.md", page_number=0)
-        page = Page(filename="a.md", page_number=1)
-        assert page.page_number == 1

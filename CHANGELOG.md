@@ -73,6 +73,15 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   las menciones del chunk); antes se descartaba.
 
 ### Fixed
+- `import ungraph` ya no carga el `.env` en `os.environ`. Antes buscaba hacia arriba desde
+  el paquete y, dentro del entorno de un proyecto anfitrión, exportaba todas las
+  variables de su `.env` (no solo las de Ungraph). `Settings` sigue leyendo el `.env` del
+  directorio de trabajo sin tocar el entorno; cargarlo en el entorno es decisión de la
+  aplicación (`load_dotenv_files()`, que usa la CLI). `PYTHON_DOTENV_DISABLED` desactiva
+  la lectura.
+- Tests: se retiran 18 suites que pytest no ejecutaba (importaban `src/`); el contrato de
+  `GraphPattern`, las guardas de Cypher y las de las entidades de dominio quedan en
+  `tests/unit`.
 - `hybrid`: el router ya no cuenta las candidatas de apoyo (frases nominales) para decidir
   si un chunk se escala; con ellas casi todo chunk llegaba al extractor de relaciones.
 - `hybrid`: con revisiones en la cola, una relación podía quedar `Curated` sin que sus
