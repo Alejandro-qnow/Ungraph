@@ -8,6 +8,10 @@ aún no se aplicaron, las verifica con las mismas reglas que la ruta síncrona (
 evidencia literal, inversas, cadenas) y las persiste. Una tarea se marca como aplicada
 solo después de guardarse sin error.
 
+Si una tarea recibe una respuesta corregida, al reaplicarla se retiran del grafo las
+relaciones ``hybrid`` de ese chunk que la respuesta nueva ya no afirma (si el repositorio
+ofrece ``retire_relations``).
+
 .. warning:: Experimental.
 """
 
@@ -24,6 +28,7 @@ logger = logging.getLogger(__name__)
 class DeferredApplyResult:
     tasks_applied: int = 0
     relations_saved: int = 0
+    relations_retired: int = 0
     by_state: Dict[str, int] = field(default_factory=dict)
     failed: List[str] = field(default_factory=list)
 
@@ -63,6 +68,8 @@ class ApplyDeferredRelationsUseCase:
                     if mentions is not None and hasattr(self.chunk_repository, "save_facts"):
                         self.chunk_repository.save_facts(mentions(task, relations))
                     self.chunk_repository.save_relations(relations)
+                if not dry_run and self.chunk_repository is not None:
+                    result.relations_retired += self._retire(task.chunk_id, relations)
                 if not dry_run:
                     self.queue.mark_applied(task.task_id)
             except Exception as e:  # una tarea mala no detiene las demás
@@ -75,3 +82,17 @@ class ApplyDeferredRelationsUseCase:
                 key = r.curation_state or "Extracted"
                 result.by_state[key] = result.by_state.get(key, 0) + 1
         return result
+
+    def _retire(self, chunk_id: str, relations: List[Any]) -> int:
+        """Retira lo que una respuesta anterior afirmaba y la vigente ya no."""
+        retire = getattr(self.chunk_repository, "retire_relations", None)
+        if retire is None:
+            return 0
+        try:
+            return int(retire(chunk_id, [r.id for r in relations]) or 0)
+        except NotImplementedError:
+            logger.warning(
+                "El repositorio no retira relaciones: las que una respuesta corregida "
+                "ya no afirma siguen en el grafo (chunk %s)", chunk_id,
+            )
+            return 0
