@@ -28,6 +28,14 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 - `JsonlRelationTaskQueue`: cola de tareas de relaciones en archivos JSONL, para que un
   agente fuera del proceso las resuelva sin bloquear la ingesta.
 - `Relation.evidence`: frase del chunk que sustenta la relación.
+- `RelationSchema.signatures`: tipos de entidad admitidos en la cabeza y en la cola de
+  cada tipo de relación. `verify_relations` voltea una relación que solo encaja al revés
+  (motivo `"dirección corregida"`, conserva su estado) y deja en `Extracted` la que no
+  encaja de ningún modo. Las candidatas de apoyo y los extremos sin tipo no se juzgan.
+- `ChunkRepository.retire_relations` (implementado en Neo4j): al reaplicar una respuesta
+  corregida, `ApplyDeferredRelationsUseCase` borra las relaciones `hybrid` del chunk que
+  la respuesta nueva ya no afirma, salvo las marcadas `Invalid`
+  (`DeferredApplyResult.relations_retired`).
 - `RelationSchema.inverses`, `RelationSchema.chains` y `RelationSchema.implies`: tipos
   inversos o simétricos, reglas de cadena `(r1, r2, r3)` e implicaciones
   (`rdfs:subPropertyOf`). El modo `hybrid` las aplica de forma determinista sobre las

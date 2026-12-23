@@ -705,6 +705,38 @@ class Neo4jChunkRepository(ChunkRepository):
             logger.error(f"Error saving relations to Neo4j: {e}", exc_info=True)
             raise
 
+    def retire_relations(
+        self, chunk_id: str, keep_ids: List[str], extraction_method_prefix: str = "hybrid"
+    ) -> int:
+        """Borra las relaciones de ``chunk_id`` de ese método que ya no están en
+        ``keep_ids`` (ver ``ChunkRepository.retire_relations``)."""
+        query = """
+        MATCH (:Entity)-[r]->(:Entity)
+        WHERE r.provenance_ref = $chunk_id
+          AND coalesce(r.extraction_method, '') STARTS WITH $prefix
+          AND NOT coalesce(r.relation_id, '') IN $keep
+          AND coalesce(r.curation_state, 'Extracted') <> 'Invalid'
+        WITH collect(r) AS stale
+        FOREACH (x IN stale | DELETE x)
+        RETURN size(stale) AS retired
+        """
+        driver = self._get_driver()
+        try:
+            with driver.session(database=self.database) as session:
+
+                def work(tx):
+                    return tx.run(
+                        query,
+                        chunk_id=chunk_id,
+                        prefix=extraction_method_prefix,
+                        keep=list(keep_ids),
+                    ).single()["retired"]
+
+                return session.execute_write(work)
+        except ClientError as e:
+            logger.error("Error retiring relations for %s: %s", chunk_id, e, exc_info=True)
+            raise
+
     def _save_relations_typed_batch(
         self,
         tx,

@@ -20,7 +20,8 @@ Una escalera de costo: cada escalón corre solo si el anterior no alcanza.
 5. **Verificación determinista** (``verify_relations``): sin evidencia literal en el
    texto o con un tipo no permitido, la relación es ``Invalid``; si sus dos extremos son
    candidatos y aparecen en la evidencia, ``Curated``; el resto queda ``Extracted``
-   (zona gris, para revisión).
+   (zona gris, para revisión). Si el esquema declara la firma de un tipo (tipos de
+   entidad de cabeza y cola), una relación que llega al revés se voltea.
 6. **Fiabilidad por tipo aprendida de revisiones** (``TypeReliability``, opcional): que
    los extremos aparezcan en la evidencia no distingue bien una relación correcta de una
    incorrecta, y ni la confianza que declara el extractor ni la fiabilidad del tipo
@@ -197,6 +198,26 @@ class TypeReliability:
         return 1.0 - abs(self.score(relation_type) - 0.5) * 2
 
 
+DIRECTION_FIXED = "dirección corregida"
+
+
+def signature_map(schema: RelationSchema) -> Dict[str, Tuple[frozenset, frozenset]]:
+    """Firmas del esquema con el tipo de relación normalizado y los tipos de entidad en
+    minúsculas."""
+    return {
+        normalize_relation_type(k): (
+            frozenset(t.strip().lower() for t in heads),
+            frozenset(t.strip().lower() for t in tails),
+        )
+        for k, (heads, tails) in schema.signatures.items()
+    }
+
+
+def _fits(sig: Tuple[frozenset, frozenset], head_type: str, tail_type: str) -> bool:
+    heads, tails = sig
+    return (not heads or head_type in heads) and (not tails or tail_type in tails)
+
+
 @dataclass(frozen=True)
 class VerifiedRelation:
     relation: SubmittedRelation
@@ -216,10 +237,21 @@ def verify_relations(
       literal en el texto, o un extremo que no es candidato ni aparece en el texto.
     - ``Curated``: evidencia literal, ambos extremos candidatos y presentes en la evidencia.
     - ``Extracted``: el resto (sin evidencia, extremo fuera de los candidatos o ausente de
-      la evidencia, p. ej. por correferencia): queda para revisión.
+      la evidencia, p. ej. por correferencia, o tipos de entidad fuera de la firma del
+      tipo de relación): queda para revisión.
+
+    Si el esquema declara la firma del tipo (``signatures``) y los dos extremos tienen un
+    tipo de entidad conocido, una relación que solo encaja al revés se voltea y conserva
+    su estado (motivo ``"dirección corregida"``).
     """
     allowed = {normalize_relation_type(t) for t in schema.relation_types}
     cand = {normalize_mention(c.name) for c in candidates}
+    cand_types = {
+        normalize_mention(c.name): c.type.strip().lower()
+        for c in candidates
+        if c.type and c.type.strip() and not c.support
+    }
+    sigs = signature_map(schema)
     text_n = normalize_mention(text)
     out: List[VerifiedRelation] = []
     for rel in relations:
@@ -246,8 +278,33 @@ def verify_relations(
         evidence_n = " ".join(fragments)
         if fragments and not (head in evidence_n and tail in evidence_n):
             reasons.append("extremo ausente de la evidencia")
-        out.append(VerifiedRelation(rel, EXTRACTED if reasons else CURATED, tuple(reasons)))
+        sig = sigs.get(normalize_relation_type(rel.type))
+        h_type, t_type = cand_types.get(head), cand_types.get(tail)
+        if sig is not None and h_type and t_type and not _fits(sig, h_type, t_type):
+            if _fits(sig, t_type, h_type):
+                rel = SubmittedRelation(rel.tail, rel.type, rel.head, rel.evidence, rel.confidence)
+                reasons.append(DIRECTION_FIXED)
+            else:
+                reasons.append("tipos fuera de la firma")
+        demoting = [r for r in reasons if r != DIRECTION_FIXED]
+        out.append(VerifiedRelation(rel, EXTRACTED if demoting else CURATED, tuple(reasons)))
     return out
+
+
+_STATE_RANK = {CURATED: 0, EXTRACTED: 1, INVALID: 2}
+
+
+def _dedupe_relations(relations: Sequence[Relation]) -> List[Relation]:
+    """Una relación por id (chunk + triple): si llega dos veces (p. ej. el agente la manda
+    en ambos sentidos y la firma voltea una), queda la de mejor estado."""
+    best: Dict[str, Relation] = {}
+    for r in relations:
+        cur = best.get(r.id)
+        if cur is None or _STATE_RANK.get(r.curation_state or EXTRACTED, 1) < _STATE_RANK.get(
+            cur.curation_state or EXTRACTED, 1
+        ):
+            best[r.id] = r
+    return list(best.values())
 
 
 class HybridInferenceService(InferenceService):
@@ -362,7 +419,10 @@ class HybridInferenceService(InferenceService):
         """Verifica relaciones propuestas (síncronas o llegadas de la cola) y las convierte
         en ``Relation`` con evidencia y estado de curación."""
         assert self.schema is not None
-        candidates = [CandidateEntity(e.name, e.type, e.quality_score) for e in entities]
+        candidates = [
+            CandidateEntity(e.name, e.type, e.quality_score, support=is_support_candidate(e))
+            for e in entities
+        ]
         by_name = {normalize_mention(e.name): e for e in entities}
         relations: List[Relation] = []
         verified = verify_relations(chunk.page_content, candidates, submitted, self.schema)
@@ -400,7 +460,7 @@ class HybridInferenceService(InferenceService):
                     evidence=r.evidence or None,
                 )
             )
-        return relations
+        return _dedupe_relations(relations)
 
     def review_order(self, relations: Sequence[Relation]) -> List[Relation]:
         """Relaciones de la zona gris (``Extracted``), primero las que más informa revisar:
@@ -427,6 +487,7 @@ class HybridInferenceService(InferenceService):
                 type=c.type or "Entity",
                 mentions=[task.chunk_id],
                 quality_score=c.score,
+                extraction_method=SUPPORT_EXTRACTION_METHODS[0] if c.support else None,
             )
             for c in task.entities
         ]

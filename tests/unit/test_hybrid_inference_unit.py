@@ -855,3 +855,210 @@ def test_tasks_written_before_support_flag_still_load(tmp_path):
         f.write(json.dumps(record) + "\n")
     [task] = queue.list_pending()
     assert task.entities[0].support is False
+
+
+# -- dirección por tipo (firmas del esquema) ---------------------------------------
+
+SIG_TEXT = "The Analytical Engine was designed by Charles Babbage."
+SIG_SCHEMA = RelationSchema(
+    "sig",
+    ("artifact", "related to"),
+    inverses={"artifact": "made by"},
+    signatures={"artifact": (("person", "org"), ("product",))},
+)
+SIG_CANDS = [
+    CandidateEntity("Charles Babbage", "PERSON"),
+    CandidateEntity("Analytical Engine", "PRODUCT"),
+    CandidateEntity("engine", "", support=True),
+]
+EV = "The Analytical Engine was designed by Charles Babbage"
+
+
+def test_signature_flips_inverted_relation_and_keeps_state():
+    rel = SubmittedRelation("Analytical Engine", "artifact", "Charles Babbage", EV, 0.9)
+    [v] = verify_relations(SIG_TEXT, SIG_CANDS, [rel], SIG_SCHEMA)
+    assert (v.relation.head, v.relation.tail) == (
+        "Charles Babbage",
+        "Analytical Engine",
+    )
+    assert v.state == CURATED and v.reasons == ("dirección corregida",)
+
+
+def test_signature_keeps_correct_direction_and_flags_mismatch():
+    ok = SubmittedRelation("Charles Babbage", "artifact", "Analytical Engine", EV)
+    cands = SIG_CANDS + [CandidateEntity("Babbage Ltd", "ORG")]
+    text = SIG_TEXT + " Babbage Ltd sold it."
+    bad = SubmittedRelation(
+        "Charles Babbage", "artifact", "Babbage Ltd", "Babbage Ltd sold it"
+    )
+    out = verify_relations(text, cands, [ok, bad], SIG_SCHEMA)
+    assert out[0].state == CURATED and out[0].relation.head == "Charles Babbage"
+    assert out[1].state == EXTRACTED and "tipos fuera de la firma" in out[1].reasons
+    assert out[1].relation.head == "Charles Babbage"  # no se voltea si tampoco encaja
+
+
+def test_signature_ignores_unknown_and_support_types():
+    # sin firma para el tipo, o con un extremo de apoyo (sin tipo fiable): no se toca
+    rels = [
+        SubmittedRelation("Analytical Engine", "related to", "Charles Babbage", EV),
+        SubmittedRelation("engine", "artifact", "Charles Babbage", EV),
+    ]
+    out = verify_relations(SIG_TEXT, SIG_CANDS, rels, SIG_SCHEMA)
+    assert [(v.relation.head, v.reasons) for v in out] == [
+        ("Analytical Engine", ()),
+        ("engine", ()),
+    ]
+
+
+def test_signature_flip_feeds_inverses_and_dedupes(tmp_path):
+    # el agente manda la relación en los dos sentidos: la firma voltea una y queda una sola
+    def fn(task, s):
+        return [
+            SubmittedRelation("Analytical Engine", "artifact", "Charles Babbage", EV),
+            SubmittedRelation("Charles Babbage", "artifact", "Analytical Engine", EV),
+        ]
+
+    class _Typed:
+        def extract_entities(self, chunk):
+            return [
+                Entity(
+                    id="p", name="Charles Babbage", type="PERSON", mentions=[chunk.id]
+                ),
+                Entity(
+                    id="q",
+                    name="Analytical Engine",
+                    type="PRODUCT",
+                    mentions=[chunk.id],
+                ),
+            ]
+
+    svc = HybridInferenceService([_Typed()], CallableRelationExtractor(fn), SIG_SCHEMA)
+    chunk = Chunk(id="c1", page_content=SIG_TEXT, metadata={})
+    rels = svc.extract_relations(chunk, svc.extract_entities(chunk))
+    assert sorted(
+        (r.source_entity_name, r.relation_type, r.target_entity_name) for r in rels
+    ) == [
+        ("Analytical Engine", "made by", "Charles Babbage"),
+        ("Charles Babbage", "artifact", "Analytical Engine"),
+    ]
+    assert len({r.id for r in rels}) == len(rels)
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    queue.register_schema(SIG_SCHEMA)
+    assert queue.get_schema("sig").signatures == {
+        "artifact": (("person", "org"), ("product",))
+    }
+
+
+def test_deferred_task_keeps_support_flag_for_signatures(tmp_path):
+    queue = JsonlRelationTaskQueue(tmp_path)
+    queue.register_schema(SIG_SCHEMA)
+    svc = HybridInferenceService([_FixedEntities(["x"])], None, SIG_SCHEMA)
+    from ungraph.infrastructure.services.relation_task_queue import RelationTask
+
+    task = RelationTask("t1", "c1", SIG_TEXT, SIG_CANDS, "sig")
+    rels = svc.relations_from_task(
+        task,
+        [SubmittedRelation("Analytical Engine", "artifact", "Charles Babbage", EV)],
+    )
+    assert ("Charles Babbage", "artifact", "Analytical Engine") in {
+        (r.source_entity_name, r.relation_type, r.target_entity_name) for r in rels
+    }
+
+
+# -- relaciones retiradas por una respuesta corregida ------------------------------
+
+
+def test_apply_deferred_retires_relations_dropped_by_correction(tmp_path):
+    from ungraph.application.use_cases.apply_deferred_relations import (
+        ApplyDeferredRelationsUseCase,
+    )
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    schema = RelationSchema("default", ("born in", "lived in"))
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada", "London"])], DeferredRelationExtractor(queue), schema
+    )
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    svc.extract_relations(chunk, svc.extract_entities(chunk))
+    [task] = queue.list_pending()
+
+    class Repo:
+        def __init__(self):
+            self.graph = {}
+            self.retire_calls = []
+
+        def save_relations(self, rels):
+            self.graph.update({r.id: r for r in rels})
+
+        def retire_relations(self, chunk_id, keep_ids):
+            self.retire_calls.append((chunk_id, sorted(keep_ids)))
+            stale = [
+                i
+                for i, r in self.graph.items()
+                if r.provenance_ref == chunk_id and i not in keep_ids
+            ]
+            for i in stale:
+                del self.graph[i]
+            return len(stale)
+
+    repo = Repo()
+    uc = ApplyDeferredRelationsUseCase(svc, queue, repo)
+    first = [
+        {
+            "head": "Ada",
+            "type": "born in",
+            "tail": "London",
+            "evidence": "Ada was born in London",
+        },
+        {
+            "head": "Ada",
+            "type": "lived in",
+            "tail": "London",
+            "evidence": "Ada was born in London",
+        },
+    ]
+    queue.submit(RelationSubmission(task.task_id, parse_submitted_relations(first)))
+    res = uc.execute()
+    assert (
+        res.relations_saved == 2 and res.relations_retired == 0 and len(repo.graph) == 2
+    )
+
+    # la respuesta corregida retira "lived in"
+    queue.submit(RelationSubmission(task.task_id, parse_submitted_relations(first[:1])))
+    res = uc.execute()
+    assert res.relations_retired == 1
+    assert [r.relation_type for r in repo.graph.values()] == ["born in"]
+
+    # una respuesta vacía retira todo, y dry_run no toca el grafo
+    queue.submit(RelationSubmission(task.task_id, []))
+    assert uc.execute(dry_run=True).relations_retired == 0 and len(repo.graph) == 1
+    assert uc.execute().relations_retired == 1 and repo.graph == {}
+
+
+def test_apply_deferred_tolerates_repo_without_retire(tmp_path, caplog):
+    from ungraph.application.use_cases.apply_deferred_relations import (
+        ApplyDeferredRelationsUseCase,
+    )
+
+    queue = JsonlRelationTaskQueue(tmp_path)
+    schema = RelationSchema("default", ("born in",))
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        [_FixedEntities(["Ada", "London"])], DeferredRelationExtractor(queue), schema
+    )
+    chunk = Chunk(id="c1", page_content="Ada was born in London.", metadata={})
+    svc.extract_relations(chunk, svc.extract_entities(chunk))
+    [task] = queue.list_pending()
+    queue.submit(RelationSubmission(task.task_id, []))
+
+    class Repo:
+        def save_relations(self, rels):
+            pass
+
+        def retire_relations(self, chunk_id, keep_ids):
+            raise NotImplementedError
+
+    res = ApplyDeferredRelationsUseCase(svc, queue, Repo()).execute()
+    assert res.tasks_applied == 1 and res.failed == [] and "no retira" in caplog.text
