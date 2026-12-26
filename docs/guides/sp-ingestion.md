@@ -6,7 +6,7 @@ Audiencia: developer. Argumento ETI (no duplicar aquí): [`../concepts/eti-spine
 ## Prerrequisitos
 
 1. Neo4j configurado ([`../api/sp-configuration.md`](../api/sp-configuration.md)).
-2. `pip install ungraph` (extras de formato según necesidad, p. ej. PDF vía stack Docling del paquete).
+2. `pip install ungraph` (para leer PDF, `pip install 'ungraph[pdf]'`).
 3. Archivo accesible en disco (`.md`, `.txt`, `.docx`, `.pdf`, `.html`/`.htm`).
 
 **Resultado observable al final:** lista de `Chunk` y topología léxica File → Page → Chunk (patrón por defecto).
@@ -83,7 +83,7 @@ ungraph.ingest_document("documento.docx")
 ungraph.ingest_document("documento.pdf")
 ```
 
-Encoding de texto: detección automática (UTF-8 y fallbacks). PDF: extracción vía Docling del stack del paquete (texto/estructura según el loader).
+Encoding de texto: detección automática (UTF-8 y fallbacks). PDF: extracción con Docling (extra `pdf`), una página por `Page`; `page_number` es la página del archivo.
 
 HTML:
 

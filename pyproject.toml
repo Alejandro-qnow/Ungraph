@@ -79,6 +79,15 @@ infer-gliner = [
     "protobuf>=4.25",
 ]
 
+# Lectura de PDF con Docling (texto, tablas y OCR). `langchain-docling` 3 instala un Docling
+# recortado que no abre PDF: el lector viene en su extra `local`.
+pdf = [
+    "langchain-docling[local]>=2.0.0",
+    "pypdfium2>=4.30.0",
+    # motor del OCR de Docling: con torch >=2.16 su alternativa no carga los modelos
+    "onnxruntime>=1.20",
+]
+
 # Graph Data Science - Para funcionalidades avanzadas de análisis de grafos
 gds = [
     "graphdatascience>=1.18",
@@ -150,7 +159,7 @@ experiments = [
 
 # Todas las extensiones
 all = [
-    "ungraph[gds,ynet,dev,experiments,infer-all,infer-gliner,cli,tabular]",
+    "ungraph[gds,ynet,dev,experiments,infer-all,infer-gliner,cli,tabular,pdf]",
 ]
 eval = [
     "deepeval>=3.9.9",
