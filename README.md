@@ -68,6 +68,9 @@ python -m spacy download en_core_web_sm  # or es_core_news_sm for Spanish
 # Zero-shot entity types (GLiNER, experimental): inference_mode="gliner"
 pip install ungraph[infer-gliner]
 
+# PDF files (Docling: text, tables and OCR)
+pip install 'ungraph[pdf]'
+
 # CSV / XLSX into the graph
 pip install ungraph[tabular]
 
@@ -144,7 +147,7 @@ print(f"Strategy: {recommendation.strategy}")
 print(f"Chunk size: {recommendation.chunk_size}")
 ```
 
-**Supported formats:** Markdown, TXT, Word, PDF, Jupyter notebooks (`.ipynb`, one cell = one page; text outputs included, images excluded)
+**Supported formats:** Markdown, TXT, Word, PDF (with `ungraph[pdf]`; each chunk keeps its page), Jupyter notebooks (`.ipynb`, one cell = one page; text outputs included, images excluded)
 **Features:** Automatic encoding detection, intelligent chunking, text cleaning
 
 ### 2. Transform

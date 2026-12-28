@@ -146,6 +146,16 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   respuesta de la cola actualiza la misma arista en vez de duplicarla.
 - El extra `infer-gliner` declara `protobuf`: sin él, cargar el modelo por defecto
   fallaba en un entorno limpio y la fábrica devolvía `None` sin inferencia.
+- **PDF, contenido perdido:** la ingesta de un PDF guardaba solo su primer fragmento, sin
+  avisar (511 de unos 42 000 caracteres en un artículo de 17 páginas). Ahora entran todas las
+  páginas. Un PDF ingerido con una versión anterior hay que volver a ingerirlo.
+- **PDF, páginas en blanco:** si Docling deja una página sin texto (p. ej. porque falla su
+  OCR), se usa el texto que trae el PDF y queda un aviso en el log.
+- **PDF, página:** cada chunk de un PDF lleva en `page_number` la página del archivo, y
+  ningún chunk cruza de página. El cargador devuelve un `Document` por página.
+- **PDF, instalación:** con `langchain-docling` 3, `pip install ungraph` no trae el lector de
+  PDF y la carga fallaba. Se añade el extra `ungraph[pdf]`; sin él, `supports()` responde
+  `False` para `.pdf` y el error dice qué instalar.
 
 ## [0.2.1] - 2026-12-22
 

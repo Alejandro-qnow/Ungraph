@@ -104,6 +104,41 @@ class IngestDocumentUseCase:
             ch.chunk_id_consecutive = i
         return chunks
 
+    def _chunk_pdf_pages(
+        self,
+        documents: List[Any],
+        chunk_size: int,
+        chunk_overlap: int,
+        chunking_strategy: Optional[str] = None,
+    ) -> List[Chunk]:
+        """Trocea cada página (Document) por separado, para que ningún chunk cruce de página, y
+        numera los chunks de forma global. `page_number` es la página del archivo."""
+        strategy = (chunking_strategy or "").lower()
+        use_strategy = strategy not in ("", "recursive") and hasattr(
+            self.chunking_service, "smart_chunk"
+        )
+        chunks: List[Chunk] = []
+        for position, page_doc in enumerate(documents, start=1):
+            if use_strategy:
+                page_chunks, _ = self.chunking_service.smart_chunk(
+                    page_doc,
+                    preferred_strategy=strategy,
+                    evaluate_all=False,
+                    chunk_size=chunk_size,
+                    chunk_overlap=chunk_overlap,
+                )
+            else:
+                page_chunks = self.chunking_service.chunk(
+                    page_doc, chunk_size=chunk_size, chunk_overlap=chunk_overlap
+                )
+            page_number = int(page_doc.metadata.get("page_number") or position)
+            for ch in page_chunks:
+                ch.metadata["page_number"] = page_number
+                chunks.append(ch)
+        for i, ch in enumerate(chunks, start=1):
+            ch.chunk_id_consecutive = i
+        return chunks
+
     def execute(
         self,
         file_path: Path,
@@ -184,8 +219,8 @@ class IngestDocumentUseCase:
         if not documents:
             raise ValueError(f"No documents loaded from {file_path}")
         
-        # Por ahora procesamos solo el primer documento
-        # (en el futuro podríamos procesar múltiples documentos)
+        # El primero da la identidad y los metadatos del archivo. Notebooks y PDF llegan como
+        # varios documentos (celdas, páginas) y se trocean todos en el paso 2.
         document = documents[0]
         identity = (
             document_identity
@@ -201,6 +236,10 @@ class IngestDocumentUseCase:
             # Una celda = una Page: se trocea cada celda por separado (no se parten
             # celdas pequeñas ni se mezcla código con narrativa) y page_number = cell_index + 1.
             chunks = self._chunk_notebook_cells(documents, chunk_size, chunk_overlap)
+        elif document.file_type == DocumentType.PDF.value:
+            chunks = self._chunk_pdf_pages(
+                documents, chunk_size, chunk_overlap, chunking_strategy
+            )
         elif document.file_type == DocumentType.HTML.value and hasattr(
             self.chunking_service, "smart_chunk"
         ):
