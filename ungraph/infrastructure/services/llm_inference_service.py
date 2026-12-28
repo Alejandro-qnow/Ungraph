@@ -55,6 +55,7 @@ from ungraph.domain.services.domain_question_service import DomainQuestionServic
 from ungraph.domain.services.inference_service import InferenceService
 from ungraph.domain.value_objects.entity_quality import filter_low_value_entities
 from ungraph.domain.value_objects.ontology_profile import OntologyProfile
+from ungraph.infrastructure.services.langchain_adapter import LangChainAdapter
 
 
 class LLMInferenceService(InferenceService):
