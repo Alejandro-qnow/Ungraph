@@ -24,6 +24,13 @@ class SaberRepository(ABC):
         Devuelve conteos por tipo de nodo/relación borrado.
         """
 
+    def delete_documents(self, filenames: Sequence[str]) -> Dict[str, int]:
+        """Borra documentos ingeridos **sin** saber, por el nombre con que se guardaron.
+
+        No es abstracto para no romper implementaciones de terceros.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support delete_documents")
+
     @abstractmethod
     def prune_previous_versions(
         self,

@@ -761,3 +761,33 @@ def test_public_delete_saber_and_list_close_repository():
         "IngestSession",
     ):
         assert name in ungraph.__all__
+
+
+def test_delete_documents_only_targets_documents_without_saber():
+    repo, log, _ = _saber_repo()
+    counts = repo.delete_documents(["b.md", "a.md", "a.md"])
+    assert counts["chunks"] == 1 and counts["claims"] == 1
+    scoped = [q for q, p in log if "docs" in p]
+    assert len(scoped) == 5  # claims, chunks, pages, files, catálogo
+    for query in scoped:
+        assert "saberId IS NULL" in query and "$saber_id" not in query
+    assert all(p["docs"] == ["a.md", "b.md"] for _, p in log if "docs" in p)
+
+    repo2, log2, _ = _saber_repo()
+    assert set(repo2.delete_documents([]).values()) == {0} and log2 == []
+
+
+def test_public_delete_documents_takes_names_and_closes_repository(tmp_path):
+    repo = MagicMock()
+    repo.delete_documents.return_value = {"chunks": 2}
+    with patch(
+        "ungraph.application.dependencies.create_saber_repository", return_value=repo
+    ):
+        assert ungraph.delete_documents([tmp_path / "a.pdf", "docs/b.md"]) == {
+            "chunks": 2
+        }
+        with pytest.raises(TypeError):
+            ungraph.delete_documents("a.pdf")
+    repo.delete_documents.assert_called_once_with(["a.pdf", "docs/b.md"])
+    repo.close.assert_called_once()
+    assert "delete_documents" in ungraph.__all__

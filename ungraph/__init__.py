@@ -68,6 +68,7 @@ __all__ = [
     "ingest_document",
     "bulk_ingest_documents",
     "delete_saber",
+    "delete_documents",
     "list_saber_documents",
     "search",
     "vector_search",
@@ -349,6 +350,43 @@ def delete_saber(
     repo = create_saber_repository(database=database or get_settings().neo4j_database)
     try:
         return repo.delete_saber(saber_id, documents=documents)
+    finally:
+        repo.close()
+
+
+def delete_documents(
+    filenames: List[str | Path],
+    database: Optional[str] = None,
+) -> Dict[str, int]:
+    """Borra documentos ingeridos **sin** ``saber_id``, para quitarlos o volver a ingerirlos.
+
+    Borra lo mismo que ``delete_saber``: chunks y lo que deriva de ellos, entidades y preguntas
+    que quedan huérfanas, Page, File, catálogo y, si tenían DOI, su ``IngestClaim``. No toca
+    nada que tenga ``saberId``.
+
+    Args:
+        filenames: Nombres con los que se guardaron: el del archivo, sin carpeta, o el
+            ``logical_name`` si se usó uno. De un ``Path`` se toma solo el nombre. Dos archivos
+            con el mismo nombre comparten nodo en el grafo, así que se borran los dos.
+        database: Base de datos (por defecto, la de la configuración).
+
+    Returns:
+        Conteos por tipo (``chunks``, ``facts``, ``pages``, ``files``, ``catalog``…). Todo en
+        cero si no había ningún documento con esos nombres.
+
+    Example:
+        >>> ungraph.delete_documents(["informe.pdf"])
+        >>> ungraph.ingest_document("docs/informe.pdf")
+    """
+    if isinstance(filenames, (str, Path)):
+        raise TypeError("filenames must be a list of names, not a single name")
+    names = [f.name if isinstance(f, Path) else f for f in filenames]
+
+    from ungraph.application.dependencies import create_saber_repository
+
+    repo = create_saber_repository(database=database or get_settings().neo4j_database)
+    try:
+        return repo.delete_documents(names)
     finally:
         repo.close()
 

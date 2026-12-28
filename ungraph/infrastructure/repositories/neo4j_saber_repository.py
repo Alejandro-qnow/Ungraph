@@ -14,12 +14,16 @@ lógicos de ``documents``):
 - ``(:BibliographicArticle {saberId})`` (catálogo de duplicados).
 - ``(:IngestClaim)`` con clave ``"<saber_id>::…"`` (solo al borrar el saber entero).
 
-No toca nada sin ``saberId``: los datos ingeridos sin saber siguen como en 0.1.6.
+No toca nada sin ``saberId``.
+
+``delete_documents`` hace lo mismo con los documentos ingeridos **sin** saber, y no toca nada
+que tenga ``saberId``.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, List, Optional, Sequence
 
 from ungraph.domain.repositories.saber_repository import SaberRepository
@@ -130,11 +134,35 @@ DELETE l
 RETURN count(l) AS n
 """
 
+# Al ingerir por lotes con DOI queda un claim que impediría volver a ingerir el documento.
+_Q_DELETE_DOCUMENT_CLAIMS = """
+MATCH (a:BibliographicArticle)
+WHERE a.saberId IS NULL AND a.canonical_filename IN $docs AND a.doi_norm IS NOT NULL
+MATCH (l:IngestClaim {claim_key: a.doi_norm})
+WITH DISTINCT l
+DELETE l
+RETURN count(l) AS n
+"""
+
 _Q_LIST_DOCUMENTS = """
 MATCH (a:BibliographicArticle {saberId: $saber_id})
 RETURN a.canonical_filename AS name, a.source_sha256 AS sha, a.ingested_at AS at
 ORDER BY at ASC
 """
+
+
+def _in_scope(query: str, saber_id: Optional[str]) -> str:
+    """La misma consulta para un saber o, con ``saber_id=None``, para lo ingerido sin saber."""
+    if saber_id is not None:
+        return query
+    unscoped, n = re.subn(
+        r"\((\w+):(\w+) \{saberId: \$saber_id\}\)\nWHERE ",
+        r"(\1:\2)\nWHERE \1.saberId IS NULL AND ",
+        query,
+    )
+    if n != 1:  # sin el filtro borraría documentos de otros ámbitos
+        raise RuntimeError("Query without a saber scope")
+    return unscoped
 
 
 def _count(tx, query: str, **params: Any) -> int:
@@ -210,6 +238,19 @@ class Neo4jSaberRepository(SaberRepository):
         logger.info("delete_saber %s docs=%s → %s", saber_id, docs, counts)
         return counts
 
+    def delete_documents(self, filenames: Sequence[str]) -> Dict[str, int]:
+        docs = sorted({str(f) for f in filenames})
+        if not docs:
+            return _empty_counts()
+        with self._get_driver().session(database=self.database) as session:
+            claims = session.execute_write(
+                lambda tx: _count(tx, _Q_DELETE_DOCUMENT_CLAIMS, docs=docs)
+            )
+        counts = self._delete(None, docs=docs, keep_uid=None)
+        counts["claims"] += claims
+        logger.info("delete_documents docs=%s → %s", docs, counts)
+        return counts
+
     def prune_previous_versions(
         self,
         saber_id: str,
@@ -223,7 +264,7 @@ class Neo4jSaberRepository(SaberRepository):
 
     def _delete(
         self,
-        saber_id: str,
+        saber_id: Optional[str],
         *,
         docs: Optional[List[str]],
         keep_uid: Optional[str],
@@ -235,7 +276,10 @@ class Neo4jSaberRepository(SaberRepository):
                 lambda tx: [
                     r["id"]
                     for r in tx.run(
-                        _Q_CHUNK_IDS, saber_id=saber_id, docs=docs, keep_uid=keep_uid
+                        _in_scope(_Q_CHUNK_IDS, saber_id),
+                        saber_id=saber_id,
+                        docs=docs,
+                        keep_uid=keep_uid,
                     )
                     if r["id"] is not None
                 ]
@@ -249,9 +293,11 @@ class Neo4jSaberRepository(SaberRepository):
             def _tail(tx) -> Dict[str, int]:
                 params = {"saber_id": saber_id, "docs": docs}
                 return {
-                    "pages": _count(tx, _Q_DELETE_EMPTY_PAGES, **params),
-                    "files": _count(tx, _Q_DELETE_EMPTY_FILES, **params),
-                    "catalog": _count(tx, _Q_DELETE_CATALOG, keep_uid=keep_uid, **params),
+                    "pages": _count(tx, _in_scope(_Q_DELETE_EMPTY_PAGES, saber_id), **params),
+                    "files": _count(tx, _in_scope(_Q_DELETE_EMPTY_FILES, saber_id), **params),
+                    "catalog": _count(
+                        tx, _in_scope(_Q_DELETE_CATALOG, saber_id), keep_uid=keep_uid, **params
+                    ),
                 }
 
             for k, v in session.execute_write(_tail).items():

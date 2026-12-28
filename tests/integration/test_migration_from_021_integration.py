@@ -1,4 +1,5 @@
-"""Integration: un grafo creado con la 0.2.1 real se migra con los pasos de la guía.
+"""Integration: un grafo creado con la 0.2.1 real se migra con los pasos de
+``docs/guides/sp-migration-0.2.2.md``.
 
 Necesita Neo4j y ``UNGRAPH_LEGACY_PYTHON``: el Python de un entorno con ``ungraph==0.2.1``.
 La fixture ``neo4j_clean_bundle`` vacía el grafo, así que no debe apuntar a una base con datos.
@@ -7,7 +8,6 @@ La fixture ``neo4j_clean_bundle`` vacía el grafo, así que no debe apuntar a un
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -19,7 +19,6 @@ from tests.migration.seed_legacy import FakeEncoder
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
-GUIDE = ROOT / "docs" / "guides" / "sp-migration-0.2.2.md"
 OPTIONS = {"chunk_size": 500, "chunk_overlap": 0, "inference_mode": "none"}
 LATE_ACCENTS = "plain ascii line.\n" * 700 + "La canción del niño."
 HTML = (
@@ -87,13 +86,6 @@ def _document_nodes(bundle, name: str):
     )
 
 
-def _guide_statements() -> list[str]:
-    (block,) = re.findall(
-        r"```cypher\n(.*?)```", GUIDE.read_text(encoding="utf-8"), re.DOTALL
-    )
-    return [s.strip() for s in block.split(";") if s.strip()]
-
-
 def test_reingesting_without_deleting_does_not_migrate(legacy_graph):
     """Lo que la guía advierte: por eso pide borrar antes."""
     bundle, folder = legacy_graph
@@ -116,8 +108,8 @@ def test_guide_steps_replace_the_old_content(legacy_graph):
     untouched = {n: _document_nodes(bundle, n) for n in ("keep.txt", "scoped.html")}
     assert all(untouched.values())
 
-    for statement in _guide_statements():
-        _run(bundle, statement, filenames=MIGRATED)
+    counts = ungraph.delete_documents(MIGRATED)
+    assert counts["files"] == len(MIGRATED) and counts["catalog"] >= 2
     for name in MIGRATED:
         assert _document_nodes(bundle, name) == []
     for name, nodes in untouched.items():
@@ -161,3 +153,41 @@ def test_guide_steps_for_a_saber(legacy_graph):
     assert "\n".join(_texts(bundle, "scoped.html")).count("celda_uno") == 1
     for name, nodes in others.items():
         assert _document_nodes(bundle, name) == nodes
+
+
+def test_delete_documents_removes_everything_derived(legacy_graph):
+    """Lo derivado de los fragmentos, el DOI reservado y las entidades huérfanas."""
+    bundle, folder = legacy_graph
+    _run(
+        bundle,
+        """
+        MATCH (a:Chunk {filename: 'guide.md'}), (k:Chunk {filename: 'keep.txt'})
+        WITH a, k LIMIT 1
+        CREATE (only:Entity {name: 'solo_aqui'}), (both:Entity {name: 'compartida'}),
+               (a)-[:MENTIONS]->(only), (a)-[:MENTIONS]->(both), (k)-[:MENTIONS]->(both),
+               (only)-[:WORKS_FOR {provenance_ref: a.chunk_id}]->(both),
+               (:Fact {id: 'f1'})-[:DERIVED_FROM]->(a),
+               (a)-[:HAS_RETRIEVAL_VIEW]->(:RetrievalChunk {parent_chunk_id: a.chunk_id})
+        WITH a MATCH (art:BibliographicArticle {canonical_filename: 'guide.md'})
+        SET art.doi_norm = '10.1/x'
+        CREATE (:IngestClaim {claim_key: '10.1/x', holder: 'old'})
+        """,
+    )
+    counts = ungraph.delete_documents([folder / "guide.md"])
+    for kind in ("facts", "relations", "retrieval_chunks", "entities", "claims"):
+        assert counts[kind] == 1, kind
+    left = _run(bundle, "MATCH (e:Entity) RETURN e.name AS name")
+    assert left == [{"name": "compartida"}]
+    assert ungraph.delete_documents(["guide.md"]) == dict.fromkeys(counts, 0)
+
+    ((_, status, _),) = ungraph.bulk_ingest_documents(
+        [ungraph.DocumentSpec(folder / "guide.md")], **OPTIONS
+    )
+    assert status == "ok"
+
+
+def test_delete_documents_ignores_documents_in_a_saber(legacy_graph):
+    bundle, _ = legacy_graph
+    before = _document_nodes(bundle, "scoped.html")
+    assert set(ungraph.delete_documents(["scoped.html"]).values()) == {0}
+    assert _document_nodes(bundle, "scoped.html") == before

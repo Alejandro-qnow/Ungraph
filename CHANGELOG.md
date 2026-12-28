@@ -80,6 +80,8 @@ hay que borrarlos del grafo: los pasos están en `docs/guides/sp-migration-0.2.2
   interpolan en Cypher (etiquetas, propiedades, índices, analizadores fulltext, nombres de
   base de datos, profundidades). Se aplica en índices, GDS, patrones de búsqueda, el
   repositorio tabular, `UnPipeline` y el descubrimiento de conocimiento.
+- `ungraph.delete_documents(filenames)`: borra documentos ingeridos sin `saber_id`, con todo lo
+  que deriva de ellos.
 - Guía de migración desde la 0.2.1, probada en CI sobre un grafo creado con esa versión.
 - CI: los tests con Neo4j corren también con el driver `neo4j` 6.
 - CI: job `Dependency audit` (pip-audit sobre `uv.lock`, fuente OSV) y Dependabot semanal

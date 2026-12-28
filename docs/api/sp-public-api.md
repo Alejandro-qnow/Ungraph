@@ -113,6 +113,7 @@ ungraph.delete_saber("saber-42")      # todo lo que el saber creó; devuelve con
 | `inference_mode=` | Override por llamada de `UNGRAPH_INFERENCE_MODE`; `"none"` apaga la fase Inference (sin `Entity`/`Fact` compartidos). También en `ingest_document`. |
 | `embedding_offline=` | `"never"` (default fuera de la sesión), `"auto"` (default de `IngestSession`: solo caché local, descarga si falta), `"always"` (solo caché; error si falta). |
 | `delete_saber(saber_id, documents=None)` | Borra `Chunk`, `RetrievalChunk`, `Fact` derivados, relaciones inferidas de esos chunks, `Entity`/`Question` que quedan huérfanas (no las `Curated`/`Invalid`), `Page`, `File`, catálogo e `IngestClaim` del saber. No toca nada sin `saberId`. |
+| `delete_documents(filenames)` (desde 0.2.2) | Lo mismo para documentos ingeridos **sin** `saber_id`, por el nombre con que se guardaron (el del archivo, sin carpeta). No toca nada con `saberId`. |
 | `list_saber_documents(saber_id)` | `{logical_name: sha256}` del catálogo del saber. |
 
 Limitaciones: el ámbito por saber solo funciona con el patrón `FILE_PAGE_CHUNK` (con otro

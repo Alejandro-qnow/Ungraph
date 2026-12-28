@@ -31,32 +31,16 @@ ungraph.bulk_ingest_documents(["informe.pdf"], saber_id="mi_saber")
 
 `documents` lleva los nombres con los que se guardaron. Sin él se borra el saber entero.
 
+Si el documento se ingirió con `doi`, borra el saber entero: al borrar solo el documento queda
+reservado su DOI y la ingesta por lotes lo omite (`claim_not_acquired_same_doi`).
+
 ## Documentos sin `saber_id`
 
-Ejecuta estas consultas en orden. `$filenames` es la lista de nombres de archivo, sin ruta, por
-ejemplo `["informe.pdf", "notas.md"]`. Si dos archivos de carpetas distintas se llaman igual,
-comparten nombre en el grafo y se borran los dos.
-
-<!-- El test de migración ejecuta este bloque tal cual. -->
-```cypher
-MATCH (c:Chunk) WHERE c.filename IN $filenames AND c.saberId IS NULL
-WITH collect(c.chunk_id) AS ids
-MATCH (:Entity)-[r]->(:Entity) WHERE r.provenance_ref IN ids
-DELETE r;
-
-MATCH (c:Chunk) WHERE c.filename IN $filenames AND c.saberId IS NULL
-OPTIONAL MATCH (f:Fact)-[:DERIVED_FROM]->(c)
-OPTIONAL MATCH (c)-[:HAS_RETRIEVAL_VIEW]->(v:RetrievalChunk)
-DETACH DELETE f, v, c;
-
-MATCH (n) WHERE (n:Page OR n:File) AND n.filename IN $filenames AND n.saberId IS NULL
-DETACH DELETE n;
-
-MATCH (a:BibliographicArticle)
-WHERE a.canonical_filename IN $filenames AND a.saberId IS NULL
-OPTIONAL MATCH (l:IngestClaim {claim_key: a.doi_norm})
-DETACH DELETE l, a;
+```python
+ungraph.delete_documents(["informe.pdf", "notas.md"])
+ungraph.bulk_ingest_documents(["docs/informe.pdf", "docs/notas.md"])
 ```
 
-Después, ingiere los archivos como siempre. Las entidades no se borran, porque se comparten entre
-documentos por nombre.
+`delete_documents` recibe los nombres de archivo sin carpeta y devuelve cuántos nodos borró. Si
+todo sale en cero, ningún documento tenía ese nombre. Dos archivos de carpetas distintas que se
+llaman igual comparten nombre en el grafo, así que se borran los dos.
