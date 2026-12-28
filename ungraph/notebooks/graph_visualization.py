@@ -43,7 +43,7 @@ def visualize_file_page_chunk_pattern(
     # Sanitizar filename para evitar inyección Cypher
     if filename:
         # Escapar comillas simples en el filename
-        filename_escaped = filename.replace("'", "\\'")
+        filename_escaped = filename.replace("\\", "\\\\").replace("'", "\\'")
         query = f"""
         MATCH (f:File {{filename: '{filename_escaped}'}})-[:CONTAINS]->(p:Page)-[:HAS_CHUNK]->(c:Chunk)
         OPTIONAL MATCH (c)-[r:NEXT_CHUNK]->(c2:Chunk)
@@ -78,7 +78,7 @@ def visualize_simple_chunk_pattern(
     _check_yfiles_installed()
     
     if filename:
-        filename_escaped = filename.replace("'", "\\'")
+        filename_escaped = filename.replace("\\", "\\\\").replace("'", "\\'")
         query = f"""
         MATCH (c:Chunk)
         WHERE c.source_file = '{filename_escaped}' OR c.metadata.filename = '{filename_escaped}'
@@ -112,7 +112,7 @@ def visualize_lexical_graph_pattern(
     _check_yfiles_installed()
     
     if filename:
-        filename_escaped = filename.replace("'", "\\'")
+        filename_escaped = filename.replace("\\", "\\\\").replace("'", "\\'")
         query = f"""
         MATCH (f:File {{filename: '{filename_escaped}'}})-[:CONTAINS]->(p:Page)-[:HAS_CHUNK]->(c:Chunk)
         OPTIONAL MATCH (c)-[r:NEXT_CHUNK|SIMILAR_TO|RELATED_TO]->(c2:Chunk)
@@ -147,7 +147,7 @@ def visualize_hierarchical_pattern(
     _check_yfiles_installed()
     
     if filename:
-        filename_escaped = filename.replace("'", "\\'")
+        filename_escaped = filename.replace("\\", "\\\\").replace("'", "\\'")
         query = f"""
         MATCH (d:Document {{filename: '{filename_escaped}'}})-[:HAS_SECTION]->(s:Section)-[:HAS_CHUNK]->(c:Chunk)
         OPTIONAL MATCH (s)-[:HAS_SUBSECTION]->(sub:Subsection)-[:HAS_CHUNK]->(c2:Chunk)
@@ -182,7 +182,7 @@ def visualize_sequential_chunks_pattern(
     _check_yfiles_installed()
     
     if filename:
-        filename_escaped = filename.replace("'", "\\'")
+        filename_escaped = filename.replace("\\", "\\\\").replace("'", "\\'")
         query = f"""
         MATCH (c1:Chunk)-[r:NEXT_CHUNK*1..3]->(c2:Chunk)
         WHERE c1.source_file = '{filename_escaped}' OR c1.metadata.filename = '{filename_escaped}'
@@ -215,7 +215,7 @@ def visualize_pattern_structure(
     """
     _check_yfiles_installed()
     
-    pattern_name_escaped = pattern_name.replace("'", "\\'")
+    pattern_name_escaped = pattern_name.replace("\\", "\\\\").replace("'", "\\'")
     query = f"""
     MATCH (n)
     WHERE n.pattern = '{pattern_name_escaped}' OR n.pattern_name = '{pattern_name_escaped}'

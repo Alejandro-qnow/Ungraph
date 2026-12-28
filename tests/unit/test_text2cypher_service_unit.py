@@ -87,3 +87,60 @@ def test_query_executes_safe_cypher_and_closes_driver():
     assert cypher == "MATCH (c:Chunk) RETURN c.chunk_id AS id LIMIT 2"
     assert rows == [{"id": "chunk-1"}]
     fake_driver.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "LOAD CSV FROM 'http://169.254.169.254/' AS l RETURN l",
+        "LOAD/**/CSV FROM 'file:///etc/passwd' AS l RETURN l",
+        "CALL apoc.load.json('http://x') YIELD value RETURN value",
+        "CALL `apoc`.`cypher`.`runWrite`('x', {}) YIELD value RETURN value",
+        "CALL/**/dbms.listConfig() YIELD name RETURN name",
+        "CALL gds.graph.drop('g')",
+        "RETURN apoc.text.join(['a'], '')",
+        "SHOW USERS",
+        "USE system MATCH (n) RETURN n",
+        "MATCH (n) FOREACH (x IN [1] | CREATE (:A))",
+        "MATCH (n) \\u0044ELETE n",
+    ],
+)
+def test_generate_cypher_rejects_io_procedures_and_escapes(query):
+    retriever = Text2CypherRetriever(_llm_returning(query), database="testdb")
+    with pytest.raises(ValueError, match="solo ejecuta consultas de lectura"):
+        retriever.generate_cypher("haz algo")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "CALL db.index.fulltext.queryNodes('chunk_content', 'x') YIELD node RETURN node LIMIT 5",
+        "MATCH (c:Chunk) CALL { WITH c RETURN 1 AS x } RETURN x LIMIT 5",
+        "MATCH (c:Chunk) CALL (c) { RETURN 1 AS x } RETURN x LIMIT 5",
+        "MATCH (c:Chunk) RETURN c LIMIT 5;",
+        "MATCH (c:Chunk) WHERE c.page_content CONTAINS 'use set // call' RETURN c LIMIT 5",
+    ],
+)
+def test_generate_cypher_allows_read_queries(query):
+    retriever = Text2CypherRetriever(_llm_returning(query), database="testdb")
+    assert retriever.generate_cypher("lee") == query
+
+
+def test_query_opens_a_read_only_session():
+    from neo4j import READ_ACCESS
+
+    retriever = Text2CypherRetriever(_llm_returning("RETURN 1 LIMIT 1"), database="db")
+    fake_driver = MagicMock()
+    with patch(
+        "ungraph.utils.graph_operations.graph_session", return_value=fake_driver
+    ):
+        retriever.query("x")
+    fake_driver.session.assert_called_once_with(
+        database="db", default_access_mode=READ_ACCESS
+    )
+
+
+def test_limit_inside_a_string_does_not_count_as_limit():
+    query = "MATCH (c:Chunk) WHERE c.page_content CONTAINS 'limit' RETURN c"
+    retriever = Text2CypherRetriever(_llm_returning(query), database="testdb")
+    assert retriever.generate_cypher("lee").endswith("\nLIMIT 25")
