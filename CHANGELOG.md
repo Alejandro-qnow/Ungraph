@@ -10,6 +10,10 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 
 ## [Unreleased]
 
+## [0.3.0rc1] - 2026-12-28
+
+Candidata para TestPyPI: lo que sigue saldrá como 0.3.0 cuando termine la revisión.
+
 ### Added
 - `ungraph.evaluation.extraction_metrics`: precisión, cobertura y F1 de entidades
   (con y sin tipo), de relaciones tipadas y de pares sin tipo, y anclaje de la evidencia
