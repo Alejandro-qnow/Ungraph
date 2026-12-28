@@ -7,7 +7,8 @@ a punta, lo que el modo promete:
 - cada relación llega al grafo con su evidencia, su chunk de origen y su estado;
 - las candidatas de apoyo (frases nominales) solo entran si son extremo de una relación;
 - una relación que llega después por la cola se guarda aunque su extremo no existiera,
-  y repetir la aplicación no duplica entidades ni aristas.
+  y repetir la aplicación no duplica entidades ni aristas;
+- una respuesta corregida retira las aristas que la anterior afirmaba y ya no.
 """
 
 from __future__ import annotations
@@ -160,3 +161,37 @@ def test_hybrid_deferred_relation_reaches_graph(neo4j_clean_bundle, tmp_path):
     use_case.execute()
     entities, saved = _graph(neo4j_clean_bundle)
     assert entities == ["Ada", "London", "old house"] and len(saved) == 1
+
+
+def test_corrected_answer_retires_stale_relation(neo4j_clean_bundle, tmp_path):
+    chunk, repo = _setup(neo4j_clean_bundle, "hyb-ret-1")
+    schema = RelationSchema("r", ("located in", "near"))
+    queue = JsonlRelationTaskQueue(tmp_path)
+    queue.register_schema(schema)
+    svc = HybridInferenceService(
+        _extractors(), DeferredRelationExtractor(queue), schema
+    )
+    ents = svc.extract_entities(chunk)
+    svc.extract_relations(chunk, ents)
+    repo.save_facts(svc.infer_facts(chunk, entities=ents))
+    [task] = queue.list_pending()
+    near = {
+        "head": "old house",
+        "type": "near",
+        "tail": "garden",
+        "evidence": "the old house in London near a garden",
+    }
+    use_case = ApplyDeferredRelationsUseCase(svc, queue, repo)
+
+    queue.submit(
+        RelationSubmission(task.task_id, parse_submitted_relations(ANSWER + [near]))
+    )
+    assert use_case.execute().relations_saved == 2
+    assert len(_graph(neo4j_clean_bundle)[1]) == 2
+
+    queue.submit(RelationSubmission(task.task_id, parse_submitted_relations(ANSWER)))
+    assert use_case.execute().relations_retired == 1
+    _, saved = _graph(neo4j_clean_bundle)
+    assert [(r["head"], r["type"], r["tail"]) for r in saved] == [
+        ("Ada", "located in", "old house")
+    ]
