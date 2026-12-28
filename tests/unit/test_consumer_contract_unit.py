@@ -185,7 +185,9 @@ def test_consumer_imports_symbol(module, name, where):
         ImportError,
         AttributeError,
     ) as exc:  # noqa: PERF203 - mensaje claro por símbolo
-        pytest.fail(f"El consumidor usa {module}:{name} en {where}, y no existe: {exc!r}")
+        pytest.fail(
+            f"El consumidor usa {module}:{name} en {where}, y no existe: {exc!r}"
+        )
     assert obj is not None
 
 
@@ -566,9 +568,7 @@ def test_chunk_constructor_accepts_consumer_kwargs():
 
     params = _params(Chunk)
     for name in ("id", "page_content", "metadata", "chunk_id_consecutive"):
-        assert (
-            name in params
-        ), f"El consumidor construye Chunk({name}=...) en ingesta"
+        assert name in params, f"El consumidor construye Chunk({name}=...) en ingesta"
 
 
 def test_settings_fields_read_by_consumer():

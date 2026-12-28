@@ -45,7 +45,9 @@ def make_pdf(pages: list[str]) -> bytes:
     return out.encode("latin-1")
 
 
-def _loader(monkeypatch, pages: dict[int, str], embedded=None, errors=()) -> mod.LangChainDocumentLoaderService:
+def _loader(
+    monkeypatch, pages: dict[int, str], embedded=None, errors=()
+) -> mod.LangChainDocumentLoaderService:
     """El cargador con un Docling simulado que devuelve estas páginas."""
     parsed = SimpleNamespace(
         pages=dict.fromkeys(pages),
