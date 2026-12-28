@@ -18,7 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from ungraph.domain.entities.chunk import Chunk
 from ungraph.domain.services.document_context_service import DocumentContextService
 from ungraph.domain.services.domain_question_service import DomainQuestionService
-from ungraph.infrastructure.services.llm_inference_service import LangChainAdapter
+from ungraph.infrastructure.services.langchain_adapter import LangChainAdapter
 from ungraph.utils.inference_prompt import (
     build_graph_transformer_context_addon,
     build_spacy_lexical_hints_addon,
