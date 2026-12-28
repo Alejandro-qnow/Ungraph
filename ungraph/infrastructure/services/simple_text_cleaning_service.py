@@ -36,7 +36,7 @@ class SimpleTextCleaningService(TextCleaningService):
         repetidos sin unir párrafos. ``remove_accents=True`` pasa a ASCII.
         Si se pasa ``allowed_characters`` se aplica esa lista blanca.
         """
-        logger.info("Starting text cleaning.")
+        logger.debug("Starting text cleaning.")
 
         if remove_accents:
             text = unicodedata.normalize("NFD", text)
@@ -49,7 +49,7 @@ class SimpleTextCleaningService(TextCleaningService):
             pattern = f"[^{allowed_characters}]"
             cleaned_text = re.sub(pattern, " ", text)
             cleaned_text = re.sub(r"\s+", " ", cleaned_text).strip()
-            logger.info("Text cleaning completed.")
+            logger.debug("Text cleaning completed.")
             return cleaned_text
 
         text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -64,5 +64,5 @@ class SimpleTextCleaningService(TextCleaningService):
         text = re.sub(r"\n{3,}", "\n\n", text)
         cleaned_text = text.strip()
 
-        logger.info("Text cleaning completed.")
+        logger.debug("Text cleaning completed.")
         return cleaned_text

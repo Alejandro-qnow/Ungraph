@@ -194,7 +194,8 @@ def _walk_emit_blocks(root, recipe: ExtractionRecipe) -> List[ContentBlock]:
             emit(ContentBlockKind.HEADING, title, el, level)
             return
         if tag == "pre":
-            emit(ContentBlockKind.CODE, _normalize_text(_inline_text(el)), el)
+            code = _inline_text(el).replace("\u00a0", " ").strip("\n").rstrip()  # con su sangría
+            emit(ContentBlockKind.CODE, code if code.strip() else "", el)
             return
         if tag == "table" and _is_data_table(el):
             emit(ContentBlockKind.TABLE_SUMMARY, _normalize_text(_table_text(el)), el)

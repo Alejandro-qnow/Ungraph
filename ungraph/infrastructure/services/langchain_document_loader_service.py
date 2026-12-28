@@ -19,7 +19,6 @@ from ungraph.infrastructure.services.html_cir_extractor import extract_web_docum
 
 # Imports de LangChain (infrastructure puede usar frameworks)
 from langchain_community.document_loaders import (
-    UnstructuredMarkdownLoader,
     UnstructuredWordDocumentLoader,
     TextLoader
 )
@@ -36,6 +35,7 @@ PDF_INSTALL_HINT = (
 
 # Importar función de detección de encoding
 from ...utils.handlers import detect_encoding
+from ...utils.markdown_text import clean_markdown, drop_embedded_data, fenced_code
 
 logger = logging.getLogger(__name__)
 
@@ -108,35 +108,26 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         else:
             raise ValueError(f"Tipo de archivo no soportado: {suffix}")
     
+    def _clean_markdown(self, text: str) -> str:
+        """Limpia la prosa y conserva la estructura Markdown (sangría, tablas y código)."""
+        if not self.text_cleaning_service:
+            return text
+        return clean_markdown(text, self.text_cleaning_service.clean)
+
     def _load_markdown(self, file_path: Path, clean: bool) -> List[Document]:
-        """Carga un archivo Markdown."""
-        logger.info(f"Cargando archivo Markdown: {file_path}")
-
-        loader = UnstructuredMarkdownLoader(str(file_path))
-        langchain_docs = loader.load()
-
-        documents = []
-        for lc_doc in langchain_docs:
-            content = lc_doc.page_content
-
-            # Limpiar si está habilitado
-            if clean and self.text_cleaning_service:
-                content = self.text_cleaning_service.clean(content)
-
-            # Crear entidad Document del dominio
-            doc = Document.create(
+        """Carga un archivo Markdown tal cual: encabezados, tablas, enlaces y código."""
+        (source,) = self._load_txt(file_path, clean=False)
+        content = drop_embedded_data(source.content)
+        if clean:
+            content = self._clean_markdown(content)
+        return [
+            Document.create(
                 content=content,
                 filename=file_path.name,
                 file_type=DocumentType.MARKDOWN.value,
-                metadata={
-                    'file_path': str(file_path),
-                    **lc_doc.metadata
-                }
+                metadata=dict(source.metadata),
             )
-            documents.append(doc)
-
-        logger.info(f"Archivo cargado exitosamente. Documentos generados: {len(documents)}")
-        return documents
+        ]
 
     def _load_notebook(
         self, file_path: Path, clean: bool, max_output_chars: int = 2000
@@ -172,8 +163,8 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
                 content = self._format_code_cell(source, lang, texts, max_output_chars)
             else:
                 content = source
-                if clean and self.text_cleaning_service:
-                    content = self.text_cleaning_service.clean(content)
+                if clean:
+                    content = self._clean_markdown(content)
                 if not content.strip():
                     continue
 
@@ -209,10 +200,7 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         source: str, lang: str, texts: List[str], max_output_chars: int
     ) -> str:
         """Código en bloque cercado + salidas de texto (truncadas) bajo ``Salida:``."""
-        fence = "```"
-        while fence in source:
-            fence += "`"
-        parts = [f"{fence}{lang}\n{source.rstrip()}\n{fence}"]
+        parts = [fenced_code(source.rstrip(), lang)]
         out = "\n".join(t.rstrip("\n") for t in texts if t and t.strip())
         if out:
             if max_output_chars is not None and len(out) > max_output_chars:
@@ -235,8 +223,8 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         source_id = (source_url or "").strip() or str(file_path.resolve())
         web_doc = extract_web_document(raw, source_id=source_id, recipe=recipe)
         content = web_doc.to_markdown_outline()
-        if clean and self.text_cleaning_service:
-            content = self.text_cleaning_service.clean(content)
+        if clean:
+            content = self._clean_markdown(content)
         if not content.strip():
             raise ValueError(f"Sin contenido extraíble del HTML: {file_path}")
         meta = {
@@ -449,8 +437,8 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
 
         documents = []
         for number, content in pages:
-            if clean and self.text_cleaning_service:
-                content = self.text_cleaning_service.clean(content)
+            if clean:
+                content = self._clean_markdown(content)
             if not content.strip():
                 continue
             documents.append(
