@@ -10,6 +10,19 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 
 ## [Unreleased]
 
+## [0.3.0rc2] - 2026-12-28
+
+Segunda candidata para TestPyPI: corrige lo que encontró la revisión de contenido y seguridad.
+
+### Changed
+- **Markdown, cambio de comportamiento:** un `.md` se guarda como Markdown, con sus encabezados,
+  tablas, enlaces, listas anidadas y código. Antes se convertía a texto plano. La limpieza actúa
+  solo sobre la prosa: conserva la sangría y no toca los bloques de código. Vale también para el
+  Markdown que sale de HTML, PDF y celdas de notebook. Las imágenes incrustadas en base64 se
+  omiten. Cambia el texto de los chunks: hay que reingerir los `.md`.
+- La estrategia `markdown_header` separa por encabezados sin alterar el texto y no confunde con
+  un encabezado un comentario `#` dentro de un bloque de código.
+
 ### Fixed
 - **TXT, tildes corrompidas:** si el primer carácter no ASCII aparecía después de los primeros
   10 000 bytes, un archivo UTF-8 se leía como windows-1252 ("canciÃ³n"), sin aviso. La
