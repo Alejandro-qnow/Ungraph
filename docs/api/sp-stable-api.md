@@ -42,10 +42,11 @@ No tiene garantías de estabilidad entre versiones menores:
 ## Regla de cambios
 
 - Romper algo estable (quitar un símbolo, renombrar un parámetro, cambiar un campo o
-  volver posicional un parámetro keyword-only) exige una **versión menor nueva** en 0.x,
-  con una nota en `CHANGELOG.md`.
+  volver posicional un parámetro keyword-only) exige una
+  **nota destacada** en la sección `Changed` de `CHANGELOG.md`. Cada versión sube el tercer
+  dígito (`0.2.1` → `0.2.2`), así que el número por sí solo no avisa de la ruptura.
 - El test de contrato debe actualizarse **en el mismo cambio**.
-- Cambios en lo experimental no requieren versión menor, pero se documentan en el CHANGELOG.
+- Los cambios en lo experimental también se documentan en el CHANGELOG.
 
 ## Test de contrato
 

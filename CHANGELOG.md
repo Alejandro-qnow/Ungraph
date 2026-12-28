@@ -2,47 +2,17 @@
 
 Todos los cambios relevantes de `ungraph` se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
-[Semantic Versioning](https://semver.org/lang/es/). En la serie `0.x`, una versión
-menor (`0.2.0`) trae funcionalidad nueva y puede ajustar APIs marcadas como
-experimentales; una versión de parche (`0.2.1`) solo corrige errores.
+[Semantic Versioning](https://semver.org/lang/es/) con una regla propia en la serie `0.x`: cada
+versión sube el tercer dígito (`0.2.1` → `0.2.2`), traiga correcciones o funciones nuevas. Los
+cambios de comportamiento se avisan en `Changed`.
 
 Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de git de `RELEASE_NOTES.md`.
 
 ## [Unreleased]
 
-## [0.3.0rc2] - 2026-12-28
+## [0.2.2] - 2026-12-28
 
-Segunda candidata para TestPyPI: corrige lo que encontró la revisión de contenido y seguridad.
-
-### Changed
-- **Markdown, cambio de comportamiento:** un `.md` se guarda como Markdown, con sus encabezados,
-  tablas, enlaces, listas anidadas y código. Antes se convertía a texto plano. La limpieza actúa
-  solo sobre la prosa: conserva la sangría y no toca los bloques de código. Vale también para el
-  Markdown que sale de HTML, PDF y celdas de notebook. Las imágenes incrustadas en base64 se
-  omiten. Cambia el texto de los chunks: hay que reingerir los `.md`.
-- La estrategia `markdown_header` separa por encabezados sin alterar el texto y no confunde con
-  un encabezado un comentario `#` dentro de un bloque de código.
-
-### Fixed
-- **TXT, tildes corrompidas:** si el primer carácter no ASCII aparecía después de los primeros
-  10 000 bytes, un archivo UTF-8 se leía como windows-1252 ("canciÃ³n"), sin aviso. La
-  codificación se comprueba ahora sobre el archivo entero. Esos archivos hay que reingerirlos.
-- **HTML, contenido perdido:** solo se guardaba el texto de `<p>`, `<li>`, `<pre>` y
-  encabezados. Ahora entran tablas (una línea por fila), citas, definiciones, pies de figura y
-  el texto suelto en `<div>` o `<span>`. Además: ya no se pierde el texto que sigue a un
-  `<script>` ni el de un segundo `<article>`; las listas anidadas no se duplican; `<br>` separa
-  palabras; y se respeta la codificación que declara la página.
-- **Encabezados:** la estrategia `markdown_header` (siempre activa en HTML) quitaba los
-  encabezados del texto de los chunks y no se guardaban en el grafo. Ahora se conservan.
-
-### Security
-- `Text2CypherRetriever`: abre la sesión en modo lectura y rechaza también `LOAD CSV`, `SHOW`,
-  `USE`, `FOREACH`, APOC, `dbms` y todo `CALL` que no sea una subconsulta o una búsqueda en
-  índices. Las palabras dentro de literales ya no bloquean una consulta legítima.
-
-## [0.3.0rc1] - 2026-12-28
-
-Candidata para TestPyPI: lo que sigue saldrá como 0.3.0 cuando termine la revisión.
+Hay que reingerir los PDF, HTML y Markdown, y los TXT cuyas tildes se guardaron corruptas.
 
 ### Added
 - `ungraph.evaluation.extraction_metrics`: precisión, cobertura y F1 de entidades
@@ -126,6 +96,13 @@ Candidata para TestPyPI: lo que sigue saldrá como 0.3.0 cuando termine la revis
   `_chunk_lineage_params` queda como alias.
 
 ### Changed
+- **Markdown, cambio de comportamiento:** un `.md` se guarda como Markdown, con sus encabezados,
+  tablas, enlaces, listas anidadas y código. Antes se convertía a texto plano. La limpieza actúa
+  solo sobre la prosa: conserva la sangría y no toca los bloques de código. Vale también para el
+  Markdown que sale de HTML, PDF y celdas de notebook. Las imágenes incrustadas en base64 se
+  omiten. Cambia el texto de los chunks: hay que reingerir los `.md`.
+- La estrategia `markdown_header` separa por encabezados sin alterar el texto y no confunde con
+  un encabezado un comentario `#` dentro de un bloque de código.
 - **Limpieza de texto, cambio de comportamiento:** `SimpleTextCleaningService.clean` (y la
   limpieza por defecto de la ingesta) ya no quita tildes ni reemplaza por espacio lo que no
   sea ASCII básico: conserva todo el Unicode ("ñ", "ü", "¿", "€", griego, CJK, emoji) y solo
@@ -156,6 +133,16 @@ Candidata para TestPyPI: lo que sigue saldrá como 0.3.0 cuando termine la revis
   usa `torch.jit.script`; no afecta a los metadatos publicados.
 
 ### Fixed
+- **TXT, tildes corrompidas:** si el primer carácter no ASCII aparecía después de los primeros
+  10 000 bytes, un archivo UTF-8 se leía como windows-1252 ("canciÃ³n"), sin aviso. La
+  codificación se comprueba ahora sobre el archivo entero. Esos archivos hay que reingerirlos.
+- **HTML, contenido perdido:** solo se guardaba el texto de `<p>`, `<li>`, `<pre>` y
+  encabezados. Ahora entran tablas (una línea por fila), citas, definiciones, pies de figura y
+  el texto suelto en `<div>` o `<span>`. Además: ya no se pierde el texto que sigue a un
+  `<script>` ni el de un segundo `<article>`; las listas anidadas no se duplican; `<br>` separa
+  palabras; y se respeta la codificación que declara la página.
+- **Encabezados:** la estrategia `markdown_header` (siempre activa en HTML) quitaba los
+  encabezados del texto de los chunks y no se guardaban en el grafo. Ahora se conservan.
 - `import ungraph` ya no carga el `.env` en `os.environ`. Antes buscaba hacia arriba desde
   el paquete y, dentro del entorno de un proyecto anfitrión, exportaba todas las
   variables de su `.env` (no solo las de Ungraph). `Settings` sigue leyendo el `.env` del
@@ -190,6 +177,11 @@ Candidata para TestPyPI: lo que sigue saldrá como 0.3.0 cuando termine la revis
 - **PDF, instalación:** con `langchain-docling` 3, `pip install ungraph` no trae el lector de
   PDF y la carga fallaba. Se añade el extra `ungraph[pdf]`; sin él, `supports()` responde
   `False` para `.pdf` y el error dice qué instalar.
+
+### Security
+- `Text2CypherRetriever`: abre la sesión en modo lectura y rechaza también `LOAD CSV`, `SHOW`,
+  `USE`, `FOREACH`, APOC, `dbms` y todo `CALL` que no sea una subconsulta o una búsqueda en
+  índices. Las palabras dentro de literales ya no bloquean una consulta legítima.
 
 ## [0.2.1] - 2026-12-22
 

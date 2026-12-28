@@ -2,7 +2,7 @@
 
 Solo importaciones y firmas: sin Neo4j, sin red y sin cargar modelos. Si uno de estos tests
 falla, un cambio en ungraph rompería al consumidor. La regla de versionado está en
-``docs/api/sp-stable-api.md``: romper algo estable exige versión menor nueva y actualizar
+``docs/api/sp-stable-api.md``: romper algo estable exige avisarlo en el CHANGELOG y actualizar
 este archivo en el mismo cambio.
 """
 

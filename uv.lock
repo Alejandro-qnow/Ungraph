@@ -7071,7 +7071,7 @@ wheels = [
 
 [[package]]
 name = "ungraph"
-version = "0.3.0rc2"
+version = "0.2.2"
 source = { editable = "." }
 dependencies = [
     { name = "chardet" },
