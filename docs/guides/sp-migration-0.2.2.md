@@ -31,9 +31,6 @@ ungraph.bulk_ingest_documents(["informe.pdf"], saber_id="mi_saber")
 
 `documents` lleva los nombres con los que se guardaron. Sin él se borra el saber entero.
 
-Si el documento se ingirió con `doi`, borra el saber entero: al borrar solo el documento queda
-reservado su DOI y la ingesta por lotes lo omite (`claim_not_acquired_same_doi`).
-
 ## Documentos sin `saber_id`
 
 ```python

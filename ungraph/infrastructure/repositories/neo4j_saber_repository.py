@@ -12,7 +12,8 @@ lógicos de ``documents``):
   siguen enlazadas desde otro saber no se tocan: se comparten por nombre.
 - ``(:Page {saberId})`` sin chunks y ``(:File {saberId})`` sin páginas.
 - ``(:BibliographicArticle {saberId})`` (catálogo de duplicados).
-- ``(:IngestClaim)`` con clave ``"<saber_id>::…"`` (solo al borrar el saber entero).
+- ``(:IngestClaim)`` con clave ``"<saber_id>::…"``: todos al borrar el saber entero; con
+  ``documents``, solo los de los DOI de esos documentos.
 
 No toca nada sin ``saberId``.
 
@@ -136,9 +137,9 @@ RETURN count(l) AS n
 
 # Al ingerir por lotes con DOI queda un claim que impediría volver a ingerir el documento.
 _Q_DELETE_DOCUMENT_CLAIMS = """
-MATCH (a:BibliographicArticle)
-WHERE a.saberId IS NULL AND a.canonical_filename IN $docs AND a.doi_norm IS NOT NULL
-MATCH (l:IngestClaim {claim_key: a.doi_norm})
+MATCH (a:BibliographicArticle {saberId: $saber_id})
+WHERE a.canonical_filename IN $docs AND a.doi_norm IS NOT NULL
+MATCH (l:IngestClaim {claim_key: $prefix + a.doi_norm})
 WITH DISTINCT l
 DELETE l
 RETURN count(l) AS n
@@ -225,7 +226,9 @@ class Neo4jSaberRepository(SaberRepository):
         docs = None if documents is None else sorted({str(d) for d in documents})
         if docs is not None and not docs:
             return _empty_counts()
+        claims = self._release_document_claims(saber_id, docs) if docs else 0
         counts = self._delete(saber_id, docs=docs, keep_uid=None)
+        counts["claims"] += claims
         if docs is None:
             with self._get_driver().session(database=self.database) as session:
                 counts["claims"] += session.execute_write(
@@ -242,14 +245,25 @@ class Neo4jSaberRepository(SaberRepository):
         docs = sorted({str(f) for f in filenames})
         if not docs:
             return _empty_counts()
-        with self._get_driver().session(database=self.database) as session:
-            claims = session.execute_write(
-                lambda tx: _count(tx, _Q_DELETE_DOCUMENT_CLAIMS, docs=docs)
-            )
+        claims = self._release_document_claims(None, docs)
         counts = self._delete(None, docs=docs, keep_uid=None)
         counts["claims"] += claims
         logger.info("delete_documents docs=%s → %s", docs, counts)
         return counts
+
+    def _release_document_claims(self, saber_id: Optional[str], docs: List[str]) -> int:
+        """Libera los DOI de ``docs``. Va antes de borrar el catálogo, que es donde constan."""
+        prefix = "" if saber_id is None else saber_claim_key(saber_id, "")
+        with self._get_driver().session(database=self.database) as session:
+            return session.execute_write(
+                lambda tx: _count(
+                    tx,
+                    _in_scope(_Q_DELETE_DOCUMENT_CLAIMS, saber_id),
+                    saber_id=saber_id,
+                    docs=docs,
+                    prefix=prefix,
+                )
+            )
 
     def prune_previous_versions(
         self,

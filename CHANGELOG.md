@@ -138,6 +138,8 @@ hay que borrarlos del grafo: los pasos están en `docs/guides/sp-migration-0.2.2
   usa `torch.jit.script`; no afecta a los metadatos publicados.
 
 ### Fixed
+- `delete_saber(..., documents=[...])` libera el DOI de los documentos borrados. Antes, los
+  ingeridos por lotes con DOI se omitían al volver a ingerirlos (`claim_not_acquired_same_doi`).
 - **TXT, tildes corrompidas:** si el primer carácter no ASCII aparecía después de los primeros
   10 000 bytes, un archivo UTF-8 se leía como windows-1252 ("canciÃ³n"), sin aviso. La
   codificación se comprueba ahora sobre el archivo entero. Esos archivos hay que reingerirlos.

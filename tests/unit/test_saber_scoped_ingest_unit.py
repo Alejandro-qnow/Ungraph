@@ -716,9 +716,10 @@ def test_delete_saber_documents_filter_and_noop():
     repo.delete_saber("s1", documents=["docs/b.md", "docs/a.md"])
     chunk_q = next(p for q, p in log if "RETURN c.chunk_id AS id" in q)
     assert chunk_q["docs"] == ["docs/a.md", "docs/b.md"]
-    assert not any(
-        "claim_key" in q for q, _ in log
-    )  # claims solo al borrar el saber entero
+    # Solo los claims de los DOI de esos documentos, no todos los del saber.
+    ((claim_q, claim_p),) = [(q, p) for q, p in log if "claim_key" in q]
+    assert "STARTS WITH" not in claim_q and "{saberId: $saber_id}" in claim_q
+    assert claim_p["prefix"] == "s1::" and claim_p["docs"] == chunk_q["docs"]
 
     repo2, log2, _ = _saber_repo()
     counts = repo2.delete_saber("s1", documents=[])
