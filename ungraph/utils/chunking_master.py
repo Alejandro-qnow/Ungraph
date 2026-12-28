@@ -21,7 +21,6 @@ from langchain_text_splitters import (
     CharacterTextSplitter,
     RecursiveCharacterTextSplitter,
     TokenTextSplitter,
-    MarkdownHeaderTextSplitter,
     PythonCodeTextSplitter,
     HTMLHeaderTextSplitter,
 )
@@ -35,6 +34,8 @@ try:
     from langchain_experimental.text_splitter import SemanticChunker  # type: ignore
 except ImportError:
     SemanticChunker = None
+
+from ungraph.utils.markdown_text import split_markdown_sections
 
 logger = logging.getLogger(__name__)
 
@@ -390,25 +391,11 @@ class ChunkingMaster:
             )
         
         elif strategy == ChunkingStrategy.MARKDOWN_HEADER:
-            headers_to_split_on = kwargs.get(
-                'headers_to_split_on',
-                [
-                    ("#", "Header 1"),
-                    ("##", "Header 2"),
-                    ("###", "Header 3"),
-                ]
-            )
-            # MarkdownHeaderTextSplitter necesita un segundo splitter para dividir los chunks
-            md_splitter = MarkdownHeaderTextSplitter(
-                headers_to_split_on=headers_to_split_on
-            )
-            # Crear un splitter recursivo para dividir después de agrupar por headers
-            recursive_splitter = RecursiveCharacterTextSplitter(
+            # Divide cada sección; las secciones las separa split_markdown_sections.
+            return RecursiveCharacterTextSplitter(
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap
             )
-            # Retornar ambos splitters como tupla para procesamiento especial
-            return (md_splitter, recursive_splitter)
         
         elif strategy == ChunkingStrategy.HTML_HEADER:
             return HTMLHeaderTextSplitter()
@@ -639,29 +626,12 @@ class ChunkingMaster:
         
         # Aplicar splitter
         if strategy == ChunkingStrategy.MARKDOWN_HEADER:
-            # MarkdownHeaderTextSplitter requiere procesamiento en dos pasos
-            md_splitter, recursive_splitter = splitter
-            # Primero agrupar por headers
-            header_groups = md_splitter.split_text(documents[0].page_content)
-            # Luego dividir cada grupo con el splitter recursivo
-            chunks = []
-            for group in header_groups:
-                group_doc = Document(page_content=group.page_content, metadata=group.metadata)
-                group_chunks = recursive_splitter.split_documents([group_doc])
-                chunks.extend(group_chunks)
-            # Si todo el texto está en la misma línea que el encabezado (# foo bar…),
-            # LangChain deja el cuerpo vacío y split_text puede devolver [] o grupos sin
-            # page_content; el recursive_splitter no genera chunks.
-            full_md = (documents[0].page_content or "").strip()
-            if not chunks and full_md:
-                logger.warning(
-                    "markdown_header no produjo chunks (p. ej. H1 de una sola línea); "
-                    "reintentando con RecursiveCharacterTextSplitter sobre el markdown completo."
-                )
-                base_meta = dict(documents[0].metadata or {})
-                chunks = recursive_splitter.split_documents(
-                    [Document(page_content=documents[0].page_content, metadata=base_meta)]
-                )
+            chunks = splitter.split_documents(
+                [
+                    Document(page_content=text, metadata=headers)
+                    for text, headers in split_markdown_sections(documents[0].page_content)
+                ]
+            )
         elif strategy == ChunkingStrategy.HTML_HEADER:
             # HTMLHeaderTextSplitter también puede necesitar procesamiento especial
             try:

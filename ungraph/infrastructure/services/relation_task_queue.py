@@ -68,6 +68,11 @@ class RelationSchema:
     chains: Sequence[Tuple[str, str, str]] = ()
     # implicaciones (rdfs:subPropertyOf): A -r1-> B implica A -r2-> B para cada r2
     implies: Dict[str, Sequence[str]] = field(default_factory=dict)
+    # firma por tipo: tipo -> (tipos de entidad admitidos en la cabeza, en la cola), p. ej.
+    # {"artifact": (("PERSON", "ORG"), ("PRODUCT",))}. Fija la dirección: si una relación
+    # llega al revés y la firma invertida encaja, se voltea; si no encaja de ningún modo,
+    # queda en la zona gris. Una lista vacía admite cualquier tipo en ese extremo.
+    signatures: Dict[str, Tuple[Sequence[str], Sequence[str]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -226,6 +231,7 @@ class JsonlRelationTaskQueue:
         record["relation_types"] = list(schema.relation_types)
         record["chains"] = [list(c) for c in schema.chains]
         record["implies"] = {k: list(v) for k, v in schema.implies.items()}
+        record["signatures"] = {k: [list(h), list(t)] for k, (h, t) in schema.signatures.items()}
         self._append("schemas", record)
 
     def get_schema(self, schema_id: str) -> RelationSchema:
@@ -241,6 +247,9 @@ class JsonlRelationTaskQueue:
             inverses=s.get("inverses", {}),
             chains=tuple(tuple(c) for c in s.get("chains", [])),
             implies={k: tuple(v) for k, v in s.get("implies", {}).items()},
+            signatures={
+                k: (tuple(h), tuple(t)) for k, (h, t) in s.get("signatures", {}).items()
+            },
         )
 
     # -- tareas ---------------------------------------------------------------

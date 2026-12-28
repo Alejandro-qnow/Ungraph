@@ -120,18 +120,38 @@ def detect_encoding(file_path: Path, sample_size: int = 10000) -> str:
         Nombre de la codificación detectada
     """
     # Lista de codificaciones comunes a probar como fallback
-    fallback_encodings = ['utf-8', 'windows-1252', 'latin-1', 'iso-8859-1', 'cp1252']
-    
-    # Intentar usar chardet si está disponible
+    fallback_encodings = ['windows-1252', 'latin-1', 'iso-8859-1', 'cp1252']
+
+    # UTF-8 se comprueba sobre el archivo entero: con una muestra, un texto cuya primera tilde
+    # aparece más tarde parece ASCII y acaba leído (y corrompido) como windows-1252.
+    data = Path(file_path).read_bytes()
+    for bom, enc in (
+        (b"\xef\xbb\xbf", "utf-8-sig"),
+        (b"\xff\xfe\x00\x00", "utf-32"),
+        (b"\x00\x00\xfe\xff", "utf-32"),
+        (b"\xff\xfe", "utf-16"),
+        (b"\xfe\xff", "utf-16"),
+    ):
+        if data.startswith(bom):
+            return enc
+    first_non_utf8 = 0
+    if b"\x00" not in data:  # con bytes nulos puede ser UTF-16 sin BOM: decide chardet
+        try:
+            data.decode("utf-8")
+            return "utf-8"
+        except UnicodeDecodeError as exc:
+            first_non_utf8 = exc.start
+
+    # La muestra se toma alrededor del primer byte que no es UTF-8, que es el que informa.
+    start = max(0, first_non_utf8 - sample_size // 2)
+    sample = data[start:start + sample_size]
     try:
         import chardet
-        with open(file_path, 'rb') as f:
-            sample = f.read(sample_size)
-            result = chardet.detect(sample)
-            if result['encoding'] and result['confidence'] > 0.7:
-                detected_encoding = result['encoding'].lower()
-                logger.info(f"Codificación detectada por chardet: {detected_encoding} (confianza: {result['confidence']:.2%})")
-                return detected_encoding
+        result = chardet.detect(sample)
+        if result['encoding'] and result['confidence'] > 0.7:
+            detected_encoding = result['encoding'].lower()
+            logger.info(f"Codificación detectada por chardet: {detected_encoding} (confianza: {result['confidence']:.2%})")
+            return detected_encoding
     except ImportError:
         logger.debug("chardet no está instalado, usando método de fallback")
     except Exception as e:

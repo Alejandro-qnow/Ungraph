@@ -21,6 +21,10 @@ from ungraph.core.configuration import (
 )
 
 # Domain - Interfaces
+from ungraph.domain.repositories.chunk_repository import ChunkRepository
+from ungraph.domain.services.chunking_service import ChunkingService
+from ungraph.domain.services.document_loader_service import DocumentLoaderService
+from ungraph.domain.services.embedding_service import EmbeddingService
 from ungraph.domain.services.inference_service import InferenceService
 from ungraph.domain.services.entity_graph_maintenance import EntityGraphMaintenanceService
 
@@ -30,6 +34,7 @@ if TYPE_CHECKING:
     from ungraph.application.use_cases.bulk_ingest_documents import (
         BulkIngestDocumentsUseCase,
     )
+    from ungraph.domain.services.duplicate_guard_service import DuplicateGuardService
     from ungraph.domain.services.ontology_resolver import OntologyResolver
     from ungraph.domain.value_objects.ontology_profile import OntologyProfile
     from ungraph.infrastructure.repositories.neo4j_saber_repository import (
@@ -612,6 +617,10 @@ def create_ingest_document_use_case(
     *,
     inference_mode: Optional[str] = None,
     embedding_offline: Optional[str] = None,
+    embedding_service: Optional[EmbeddingService] = None,
+    chunking_service: Optional[ChunkingService] = None,
+    document_loader_service: Optional[DocumentLoaderService] = None,
+    chunk_repository: Optional[ChunkRepository] = None,
 ) -> IngestDocumentUseCase:
     """
     Factory: crea y configura el caso de uso IngestDocumentUseCase.
@@ -630,6 +639,19 @@ def create_ingest_document_use_case(
             (``"none"`` apaga la fase Inference). None = usar settings.
         embedding_offline: Override de ``settings.embedding_offline``
             (``"never"``/``"auto"``/``"always"``). None = usar settings.
+        embedding_service: Servicio de embeddings ya construido (p. ej. uno con caché,
+            cargado una vez por proceso). Si se da, la fábrica no instancia
+            ``HuggingFaceEmbeddingService`` ni carga ningún modelo, e ignora
+            ``embedding_model`` y ``embedding_offline``. None = el de siempre.
+        chunking_service: Partidor propio. None = ``LangChainChunkingService``.
+        document_loader_service: Cargador propio (con su propia limpieza de texto).
+            None = ``LangChainDocumentLoaderService`` con ``SimpleTextCleaningService``.
+        chunk_repository: Repositorio de chunks propio, p. ej.
+            ``Neo4jChunkRepository(database=..., batch_size=200)`` para escribir por lotes
+            ``UNWIND``. None = ``Neo4jChunkRepository(database=database)`` (fila a fila).
+
+        Para no preparar inferencia: ``inference_mode="none"`` (``create_inference_service``
+        devuelve None sin importar ni cargar spaCy/GLiNER/LLM).
     
     Note:
         Inference mode is determined by settings.inference_mode:
@@ -647,30 +669,33 @@ def create_ingest_document_use_case(
     if settings is None:
         settings = get_settings()
     
-    # Crear servicios de infraestructura
-    text_cleaning_service = SimpleTextCleaningService()
-    
-    document_loader_service = LangChainDocumentLoaderService(
-        text_cleaning_service=text_cleaning_service
-    )
-    
-    chunking_service = LangChainChunkingService()
-    
-    offline_mode = embedding_offline or getattr(settings, "embedding_offline", "never")
-    if offline_mode == "never":
-        # Misma llamada que 0.1.6 (los tests y subclases que parchean la clase no cambian).
-        embedding_service = HuggingFaceEmbeddingService(
-            model_name=embedding_model
+    # Crear servicios de infraestructura (solo los que no vienen inyectados)
+    if document_loader_service is None:
+        text_cleaning_service = SimpleTextCleaningService()
+        document_loader_service = LangChainDocumentLoaderService(
+            text_cleaning_service=text_cleaning_service
         )
-    else:
-        embedding_service = HuggingFaceEmbeddingService(
-            model_name=embedding_model, offline=offline_mode
-        )
+    
+    if chunking_service is None:
+        chunking_service = LangChainChunkingService()
+    
+    if embedding_service is None:
+        offline_mode = embedding_offline or getattr(settings, "embedding_offline", "never")
+        if offline_mode == "never":
+            # Misma llamada que 0.1.6 (los tests y subclases que parchean la clase no cambian).
+            embedding_service = HuggingFaceEmbeddingService(
+                model_name=embedding_model
+            )
+        else:
+            embedding_service = HuggingFaceEmbeddingService(
+                model_name=embedding_model, offline=offline_mode
+            )
     
     index_service = Neo4jIndexService(database=database)
     
     # Crear repositorio
-    chunk_repository = Neo4jChunkRepository(database=database)
+    if chunk_repository is None:
+        chunk_repository = Neo4jChunkRepository(database=database)
     
     # Crear servicio de inferencia basado en settings
     inference_service = create_inference_service(
@@ -703,12 +728,21 @@ def create_bulk_ingest_documents_use_case(
     *,
     inference_mode: Optional[str] = None,
     embedding_offline: Optional[str] = None,
+    embedding_service: Optional[EmbeddingService] = None,
+    chunking_service: Optional[ChunkingService] = None,
+    document_loader_service: Optional[DocumentLoaderService] = None,
+    chunk_repository: Optional[ChunkRepository] = None,
+    duplicate_guard: Optional[DuplicateGuardService] = None,
 ) -> BulkIngestDocumentsUseCase:
     """Factory: ingest masivo con DuplicateGuard + catálogo Neo4j.
 
-    ``inference_mode`` / ``embedding_offline``: overrides opcionales (ver
-    ``create_ingest_document_use_case``). Incluye un ``Neo4jSaberRepository`` para podar
-    versiones anteriores de documentos con ``saber_id``.
+    ``inference_mode`` / ``embedding_offline`` / ``embedding_service`` /
+    ``chunking_service`` / ``document_loader_service`` / ``chunk_repository``: overrides
+    opcionales que se pasan tal cual a ``create_ingest_document_use_case`` (ver allí).
+    ``duplicate_guard``: guardia de duplicados propio (mismo contrato que
+    ``DuplicateGuardService.evaluate``). None = ``DuplicateGuardService`` sobre el catálogo
+    Neo4j y el servicio de embeddings del caso de uso. Incluye un ``Neo4jSaberRepository``
+    para podar versiones anteriores de documentos con ``saber_id``.
     """
     from ungraph.application.use_cases.bulk_ingest_documents import (
         BulkIngestDocumentsUseCase,
@@ -722,6 +756,13 @@ def create_bulk_ingest_documents_use_case(
         extra_kw["inference_mode"] = inference_mode
     if embedding_offline is not None:
         extra_kw["embedding_offline"] = embedding_offline
+    injected = {
+        "embedding_service": embedding_service,
+        "chunking_service": chunking_service,
+        "document_loader_service": document_loader_service,
+        "chunk_repository": chunk_repository,
+    }
+    extra_kw.update({k: v for k, v in injected.items() if v is not None})
     ingest = create_ingest_document_use_case(
         settings=settings,
         database=database,
@@ -732,12 +773,14 @@ def create_bulk_ingest_documents_use_case(
     catalog = ingest.catalog_repository
     if catalog is None:
         catalog = Neo4jCatalogRepository(database=database)
-    guard = DuplicateGuardService(
-        catalog,
-        semantic_similarity_threshold=settings.duplicate_semantic_similarity_threshold,
-        abstract_min_chars=settings.duplicate_abstract_min_chars,
-        embedding_service=ingest.embedding_service,
-    )
+    guard = duplicate_guard
+    if guard is None:
+        guard = DuplicateGuardService(
+            catalog,
+            semantic_similarity_threshold=settings.duplicate_semantic_similarity_threshold,
+            abstract_min_chars=settings.duplicate_abstract_min_chars,
+            embedding_service=ingest.embedding_service,
+        )
     return BulkIngestDocumentsUseCase(
         ingest_document_use_case=ingest,
         duplicate_guard=guard,

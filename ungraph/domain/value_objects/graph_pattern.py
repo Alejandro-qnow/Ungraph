@@ -50,7 +50,7 @@ class NodeDefinition:
         
         # Validar formato del label (debe seguir convenciones Neo4j)
         # Labels pueden ser PascalCase o UPPERCASE, con números y underscores
-        if not re.match(r'^[A-Z][a-zA-Z0-9_]*$', self.label):
+        if not re.fullmatch(r'^[A-Z][a-zA-Z0-9_]*$', self.label):
             raise ValueError(
                 f"Invalid label format: {self.label}. "
                 "Labels must start with uppercase letter and contain only letters, numbers, and underscores."
@@ -60,7 +60,7 @@ class NodeDefinition:
         all_props = set(self.required_properties.keys()) | set(self.optional_properties.keys())
         prop_pattern = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]*$')
         for prop_name in all_props:
-            if not prop_pattern.match(prop_name):
+            if not prop_pattern.fullmatch(prop_name):
                 raise ValueError(f"Invalid property name: {prop_name}")
         
         # Validar que los índices referencian propiedades existentes
@@ -113,7 +113,7 @@ class RelationshipDefinition:
         
         # Validar formato de relationship type
         # Relationship types pueden ser PascalCase o UPPERCASE
-        if not re.match(r'^[A-Z][a-zA-Z0-9_]*$', self.relationship_type):
+        if not re.fullmatch(r'^[A-Z][a-zA-Z0-9_]*$', self.relationship_type):
             raise ValueError(
                 f"Invalid relationship_type format: {self.relationship_type}. "
                 "Relationship types must start with uppercase letter and contain only letters, numbers, and underscores."
@@ -126,7 +126,7 @@ class RelationshipDefinition:
         # Validar nombres de propiedades
         prop_pattern = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]*$')
         for prop_name in self.properties.keys():
-            if not prop_pattern.match(prop_name):
+            if not prop_pattern.fullmatch(prop_name):
                 raise ValueError(f"Invalid relationship property name: {prop_name}")
 
 

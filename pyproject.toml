@@ -1,6 +1,6 @@
 [project]
 name = "ungraph"
-version = "0.2.1"
+version = "0.2.2"
 description = "Python framework for building Knowledge Graphs from unstructured text using Neo4j Cypher (property-graph query language), with alignment toward ISO GQL standards"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -79,6 +79,15 @@ infer-gliner = [
     "protobuf>=4.25",
 ]
 
+# Lectura de PDF con Docling (texto, tablas y OCR). `langchain-docling` 3 instala un Docling
+# recortado que no abre PDF: el lector viene en su extra `local`.
+pdf = [
+    "langchain-docling[local]>=2.0.0",
+    "pypdfium2>=4.30.0",
+    # motor del OCR de Docling: con torch >=2.16 su alternativa no carga los modelos
+    "onnxruntime>=1.20",
+]
+
 # Graph Data Science - Para funcionalidades avanzadas de análisis de grafos
 gds = [
     "graphdatascience>=1.18",
@@ -150,11 +159,17 @@ experiments = [
 
 # Todas las extensiones
 all = [
-    "ungraph[gds,ynet,dev,experiments,infer-all,infer-gliner,cli,tabular]",
+    "ungraph[gds,ynet,dev,experiments,infer-all,infer-gliner,cli,tabular,pdf]",
 ]
 eval = [
     "deepeval>=3.9.9",
 ]
+
+[tool.uv]
+# Solo afecta al uv.lock, no a los metadatos publicados. gliner (extra infer-gliner)
+# exige transformers<5.23, y esas versiones de transformers aún usan torch.jit.script,
+# que torch 2.16 retiró. Quitar cuando gliner acepte transformers>=5.25.
+constraint-dependencies = ["torch<2.16"]
 
 [tool.isort]
 profile = "black"

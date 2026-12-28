@@ -11,6 +11,8 @@ from enum import Enum
 from typing import Any, List, Optional
 import uuid
 
+from ungraph.utils.markdown_text import fenced_code
+
 
 class ContentBlockKind(str, Enum):
     """Tipo lógico de bloque de contenido (no etiqueta DOM)."""
@@ -124,9 +126,7 @@ class WebDocument:
                 lines.append(f"{prefix} {block.text.strip()}")
                 lines.append("")
             elif block.kind == ContentBlockKind.CODE:
-                lines.append("```")
-                lines.append(block.text.strip())
-                lines.append("```")
+                lines.append(fenced_code(block.text.strip("\n").rstrip()))
                 lines.append("")
             else:
                 t = block.text.strip()

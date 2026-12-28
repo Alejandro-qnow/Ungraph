@@ -6,7 +6,7 @@ Envuelve el código existente de graph_operations.py.
 """
 
 from collections import defaultdict
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from neo4j import GraphDatabase
 from neo4j.exceptions import ClientError
 import logging
@@ -34,6 +34,9 @@ try:
     from ungraph.utils.graph_operations import (
         graph_session,
         extract_document_structure,
+        extract_document_structure_batch,
+        document_structure_params,
+        iter_document_structure_batches,
         create_chunk_relationships as neo4j_create_chunk_relationships,
         merge_retrieval_context_view,
     )
@@ -42,7 +45,8 @@ except ImportError as e:
     raise
 
 
-def _chunk_lineage_params(chunk: Chunk) -> dict:
+def chunk_lineage_params(chunk: Chunk) -> dict:
+    """Linaje del chunk (documento fuente, padres, DOI, padre primario) para el grafo."""
     uid = chunk.get_source_document_uid()
     parents = chunk.get_source_parent_uids()
     doi = chunk.doi_norm if chunk.doi_norm is not None else chunk.metadata.get('doi_norm')
@@ -57,6 +61,11 @@ def _chunk_lineage_params(chunk: Chunk) -> dict:
         'doi_norm': doi,
         'primary_parent_uid': primary,
     }
+
+
+#: Alias privado conservado por compatibilidad (el consumidor lo importa en 0.2.x). Usar
+#: ``chunk_lineage_params`` o, para la fila completa, ``chunk_structure_row``.
+_chunk_lineage_params = chunk_lineage_params
 
 
 def _chunk_scope_params(chunk: Chunk) -> dict:
@@ -107,6 +116,39 @@ def _chunk_notebook_params(chunk: Chunk) -> dict:
     return out
 
 
+def _chunk_structure_kwargs(chunk: Chunk) -> Dict[str, Any]:
+    """Argumentos de ``extract_document_structure`` para un chunk (ruta fila a fila)."""
+    embeddings = chunk.embeddings
+    if embeddings is None:
+        embeddings = []
+    kwargs: Dict[str, Any] = {
+        'filename': chunk.metadata.get('filename', 'unknown'),
+        'page_number': chunk.metadata.get('page_number', 1),
+        'chunk_id': chunk.id,
+        'page_content': chunk.page_content,
+        'is_unitary': chunk.is_unitary,
+        'embeddings': embeddings,
+        'embeddings_dimensions': chunk.embeddings_dimensions or 384,
+        'embedding_encoder_info': chunk.embedding_encoder_info or 'unknown',
+        'chunk_id_consecutive': chunk.chunk_id_consecutive or 0,
+    }
+    kwargs.update(chunk_lineage_params(chunk))
+    kwargs.update(_chunk_scope_params(chunk))
+    kwargs.update(_chunk_notebook_params(chunk))
+    return kwargs
+
+
+def chunk_structure_row(chunk: Chunk) -> Dict[str, Any]:
+    """Fila de parámetros Cypher FILE-PAGE-CHUNK de un chunk.
+
+    Es exactamente lo que ``tx.run`` recibe al escribir el chunk fila a fila
+    (``extract_document_structure``) y lo que lleva cada elemento de ``$rows`` en la
+    escritura por lotes (``extract_document_structure_batch``). Incluye el linaje, el saber
+    y las propiedades extra/de celda/de notebook cuando el chunk las trae.
+    """
+    return document_structure_params(**_chunk_structure_kwargs(chunk))
+
+
 class Neo4jChunkRepository(ChunkRepository):
     """
     Implementación de ChunkRepository usando Neo4j.
@@ -117,14 +159,22 @@ class Neo4jChunkRepository(ChunkRepository):
     - Maneja la conexión a Neo4j internamente
     """
     
-    def __init__(self, database: str = "neo4j"):
+    def __init__(self, database: str = "neo4j", *, batch_size: Optional[int] = None):
         """
         Inicializa el repositorio.
         
         Args:
             database: Nombre de la base de datos Neo4j (default: "neo4j")
+            batch_size: None (default) = una transacción de escritura por chunk, como
+                siempre. Un entero >= 1 = ``save_batch`` escribe con ``UNWIND`` en lotes de
+                a lo sumo ``batch_size`` chunks, una transacción por lote, con la misma
+                consulta y el mismo grafo resultante (ver
+                ``extract_document_structure_batch``).
         """
+        if batch_size is not None and (isinstance(batch_size, bool) or int(batch_size) < 1):
+            raise ValueError(f"batch_size must be None or a positive integer, got {batch_size!r}")
         self.database = database
+        self.batch_size = None if batch_size is None else int(batch_size)
         self._driver = None
     
     def _get_driver(self) -> GraphDatabase:
@@ -154,47 +204,40 @@ class Neo4jChunkRepository(ChunkRepository):
         
         try:
             with driver.session(database=self.database) as session:
-                for chunk in chunks:
-                    # Extraer datos del chunk
-                    filename = chunk.metadata.get('filename', 'unknown')
-                    page_number = chunk.metadata.get('page_number', 1)
-                    
-                    # Convertir embeddings a lista si es necesario
-                    embeddings = chunk.embeddings
-                    if embeddings is None:
-                        embeddings = []
-                    
-                    lin = _chunk_lineage_params(chunk)
-                    lin.update(_chunk_scope_params(chunk))
-                    lin.update(_chunk_notebook_params(chunk))
-                    session.execute_write(
-                        extract_document_structure,
-                        filename=filename,
-                        page_number=page_number,
-                        chunk_id=chunk.id,
-                        page_content=chunk.page_content,
-                        is_unitary=chunk.is_unitary,
-                        embeddings=embeddings,
-                        embeddings_dimensions=chunk.embeddings_dimensions or 384,
-                        embedding_encoder_info=chunk.embedding_encoder_info or 'unknown',
-                        chunk_id_consecutive=chunk.chunk_id_consecutive or 0,
-                        **lin,
-                    )
-                    rot = getattr(chunk, "retrieval_optimized_text", None)
-                    if rot and str(rot).strip():
-                        te = getattr(chunk, "retrieval_token_estimate", None)
-                        if te is None:
-                            te = max(1, len(str(rot)) // 4)
+                if self.batch_size is None:
+                    for chunk in chunks:
                         session.execute_write(
-                            merge_retrieval_context_view,
-                            parent_chunk_id=chunk.id,
-                            optimized_text=str(rot).strip(),
-                            strategy=chunk.retrieval_optimization_strategy or "heuristic_v1",
-                            token_estimate=int(te),
+                            extract_document_structure,
+                            **_chunk_structure_kwargs(chunk),
                         )
+                        self._save_retrieval_view(session, chunk)
+                else:
+                    rows = [chunk_structure_row(chunk) for chunk in chunks]
+                    for batch in iter_document_structure_batches(rows, self.batch_size):
+                        session.execute_write(extract_document_structure_batch, rows=batch)
+                    # Vista de recuperación: la misma escritura por chunk que fila a fila;
+                    # solo hace MATCH sobre el Chunk, que ya existe tras los lotes.
+                    for chunk in chunks:
+                        self._save_retrieval_view(session, chunk)
         except ClientError as e:
             logger.error(f"Error saving chunks to Neo4j: {e}", exc_info=True)
             raise
+
+    @staticmethod
+    def _save_retrieval_view(session, chunk: Chunk) -> None:
+        """``RetrievalChunk`` + ``HAS_RETRIEVAL_VIEW`` si el chunk trae texto optimizado."""
+        rot = getattr(chunk, "retrieval_optimized_text", None)
+        if rot and str(rot).strip():
+            te = getattr(chunk, "retrieval_token_estimate", None)
+            if te is None:
+                te = max(1, len(str(rot)) // 4)
+            session.execute_write(
+                merge_retrieval_context_view,
+                parent_chunk_id=chunk.id,
+                optimized_text=str(rot).strip(),
+                strategy=chunk.retrieval_optimization_strategy or "heuristic_v1",
+                token_estimate=int(te),
+            )
     
     def find_by_id(self, chunk_id: str) -> Optional[Chunk]:
         """
@@ -703,6 +746,38 @@ class Neo4jChunkRepository(ChunkRepository):
             logger.info("Successfully saved %s inferred relations to Neo4j", len(rel_data))
         except ClientError as e:
             logger.error(f"Error saving relations to Neo4j: {e}", exc_info=True)
+            raise
+
+    def retire_relations(
+        self, chunk_id: str, keep_ids: List[str], extraction_method_prefix: str = "hybrid"
+    ) -> int:
+        """Borra las relaciones de ``chunk_id`` de ese método que ya no están en
+        ``keep_ids`` (ver ``ChunkRepository.retire_relations``)."""
+        query = """
+        MATCH (:Entity)-[r]->(:Entity)
+        WHERE r.provenance_ref = $chunk_id
+          AND coalesce(r.extraction_method, '') STARTS WITH $prefix
+          AND NOT coalesce(r.relation_id, '') IN $keep
+          AND coalesce(r.curation_state, 'Extracted') <> 'Invalid'
+        WITH collect(r) AS stale
+        FOREACH (x IN stale | DELETE x)
+        RETURN size(stale) AS retired
+        """
+        driver = self._get_driver()
+        try:
+            with driver.session(database=self.database) as session:
+
+                def work(tx):
+                    return tx.run(
+                        query,
+                        chunk_id=chunk_id,
+                        prefix=extraction_method_prefix,
+                        keep=list(keep_ids),
+                    ).single()["retired"]
+
+                return session.execute_write(work)
+        except ClientError as e:
+            logger.error("Error retiring relations for %s: %s", chunk_id, e, exc_info=True)
             raise
 
     def _save_relations_typed_batch(

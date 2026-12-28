@@ -1,6 +1,7 @@
 import os
 import ast
-from typing import Optional, Sequence
+import re
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from neo4j import GraphDatabase
 from neo4j.exceptions import ClientError
@@ -60,6 +61,208 @@ def graph_session() -> GraphDatabase:
         raise RuntimeError(error_msg) from e
 
 
+
+
+#: Consulta FILE-PAGE-CHUNK de UNA fila (parámetros ``$nombre``). Es la única definición:
+#: la variante con saber/propiedades sale de ``_scope_document_structure_query`` y la de
+#: lotes (``UNWIND $rows AS row``) de ``document_structure_batch_query``, que reescribe cada
+#: ``$nombre`` como ``row.nombre``. Así la escritura fila a fila y la de lotes no pueden
+#: divergir.
+DOCUMENT_STRUCTURE_QUERY = """
+MERGE (f:File {filename: $filename})
+ON CREATE SET f.createdAt = timestamp()
+
+MERGE (p:Page {filename: $filename, page_number: toInteger($page_number)})
+
+MERGE (c:Chunk {chunk_id: $chunk_id})
+ON CREATE SET c.page_content = $page_content,
+              c.is_unitary = $is_unitary,
+              c.embeddings = $embeddings,
+              c.embeddings_dimensions = toInteger($embeddings_dimensions),
+              c.embedding_encoder_info = $embedding_encoder_info,
+              c.chunk_id_consecutive = toInteger($chunk_id_consecutive),
+              c.filename = $filename,
+              c.page_number = toInteger($page_number),
+              c.source_document_uid = $source_document_uid,
+              c.source_parent_uids = $source_parent_uids,
+              c.doi_norm = $doi_norm,
+              c.primary_parent_uid = $primary_parent_uid
+ON MATCH SET c.page_content = $page_content,
+             c.is_unitary = $is_unitary,
+             c.embeddings = $embeddings,
+             c.embeddings_dimensions = toInteger($embeddings_dimensions),
+             c.embedding_encoder_info = $embedding_encoder_info,
+             c.chunk_id_consecutive = toInteger($chunk_id_consecutive),
+             c.filename = $filename,
+             c.page_number = toInteger($page_number),
+             c.source_document_uid = CASE WHEN $source_document_uid IS NULL THEN c.source_document_uid ELSE $source_document_uid END,
+             c.source_parent_uids = CASE WHEN size($source_parent_uids) = 0 AND c.source_parent_uids IS NOT NULL THEN c.source_parent_uids ELSE $source_parent_uids END,
+             c.doi_norm = CASE WHEN $doi_norm IS NULL THEN c.doi_norm ELSE $doi_norm END,
+             c.primary_parent_uid = CASE WHEN $primary_parent_uid IS NULL THEN c.primary_parent_uid ELSE $primary_parent_uid END
+
+MERGE (f)-[:CONTAINS]->(p)
+MERGE (p)-[:HAS_CHUNK]->(c)
+"""
+
+#: Claves opcionales de la fila que cambian la forma de la consulta (ver
+#: ``_scope_document_structure_query``). Ausentes = consulta 0.1.6.
+_SHAPE_KEYS = (
+    ("scoped", "saber_id"),
+    ("with_props", "props"),
+    ("with_chunk_props", "chunk_props"),
+    ("with_file_props", "file_props"),
+)
+
+_PARAM_RE = re.compile(r"\$(\w+)")
+
+
+def document_structure_params(
+    *,
+    filename,
+    page_number,
+    chunk_id,
+    page_content,
+    is_unitary,
+    embeddings,
+    embeddings_dimensions,
+    embedding_encoder_info,
+    chunk_id_consecutive,
+    source_document_uid: Optional[str] = None,
+    source_parent_uids: Optional[Sequence[str]] = None,
+    doi_norm: Optional[str] = None,
+    primary_parent_uid: Optional[str] = None,
+    saber_id: Optional[str] = None,
+    extra_properties: Optional[dict] = None,
+    chunk_properties: Optional[dict] = None,
+    file_properties: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """Parámetros Cypher de una fila FILE-PAGE-CHUNK (lo que recibe ``tx.run``).
+
+    Las claves opcionales (``saber_id``, ``props``, ``chunk_props``, ``file_props``) solo
+    aparecen si traen valor, como en 0.1.6/0.2.x: su presencia define la forma de la
+    consulta (``document_structure_shape``).
+    """
+    params: Dict[str, Any] = {
+        "filename": filename,
+        "page_number": page_number,
+        "chunk_id": chunk_id,
+        "page_content": page_content,
+        "is_unitary": is_unitary,
+        "embeddings": embeddings,
+        "embeddings_dimensions": embeddings_dimensions,
+        "embedding_encoder_info": embedding_encoder_info,
+        "chunk_id_consecutive": chunk_id_consecutive,
+        "source_document_uid": source_document_uid,
+        "source_parent_uids": list(source_parent_uids or []),
+        "doi_norm": doi_norm,
+        "primary_parent_uid": primary_parent_uid,
+    }
+    if saber_id is not None:
+        params["saber_id"] = saber_id
+    props = dict(extra_properties or {})
+    if props:
+        params["props"] = props
+    if chunk_properties:
+        params["chunk_props"] = dict(chunk_properties)
+    if file_properties:
+        params["file_props"] = dict(file_properties)
+    return params
+
+
+def document_structure_shape(params: Mapping[str, Any]) -> Dict[str, bool]:
+    """Forma de la consulta que necesita una fila (argumentos de ``document_structure_query``)."""
+    return {flag: key in params for flag, key in _SHAPE_KEYS}
+
+
+def document_structure_query(
+    *,
+    scoped: bool = False,
+    with_props: bool = False,
+    with_chunk_props: bool = False,
+    with_file_props: bool = False,
+) -> str:
+    """Consulta FILE-PAGE-CHUNK de una fila (``$nombre``) para la forma dada."""
+    return _scope_document_structure_query(
+        DOCUMENT_STRUCTURE_QUERY,
+        scoped=scoped,
+        with_props=with_props,
+        with_chunk_props=with_chunk_props,
+        with_file_props=with_file_props,
+    )
+
+
+def document_structure_batch_query(
+    *,
+    scoped: bool = False,
+    with_props: bool = False,
+    with_chunk_props: bool = False,
+    with_file_props: bool = False,
+) -> str:
+    """La misma consulta de ``document_structure_query`` sobre ``UNWIND $rows AS row``.
+
+    Se deriva del texto de la consulta de una fila (cada ``$nombre`` pasa a ``row.nombre``):
+    no hay una segunda copia que mantener.
+    """
+    single = document_structure_query(
+        scoped=scoped,
+        with_props=with_props,
+        with_chunk_props=with_chunk_props,
+        with_file_props=with_file_props,
+    )
+    return "UNWIND $rows AS row\n" + _PARAM_RE.sub(r"row.\1", single)
+
+
+def _shape_key(params: Mapping[str, Any]) -> Tuple[bool, ...]:
+    return tuple(key in params for _flag, key in _SHAPE_KEYS)
+
+
+def iter_document_structure_batches(
+    rows: Iterable[Mapping[str, Any]], batch_size: int
+) -> Iterator[List[Mapping[str, Any]]]:
+    """Trocea ``rows`` en lotes de a lo sumo ``batch_size`` filas de la MISMA forma.
+
+    Conserva el orden: un cambio de forma (p. ej. una fila con ``saber_id`` tras una sin él)
+    cierra el lote en curso. Cada lote se escribe con una sola consulta ``UNWIND``.
+    """
+    if isinstance(batch_size, bool) or int(batch_size) < 1:
+        raise ValueError(f"batch_size must be a positive integer, got {batch_size!r}")
+    size = int(batch_size)
+    batch: List[Mapping[str, Any]] = []
+    key: Optional[Tuple[bool, ...]] = None
+    for row in rows:
+        k = _shape_key(row)
+        if batch and (k != key or len(batch) >= size):
+            yield batch
+            batch = []
+        key = k
+        batch.append(row)
+    if batch:
+        yield batch
+
+
+def extract_document_structure_batch(tx, rows: Sequence[Mapping[str, Any]]):
+    """Escribe varias filas FILE-PAGE-CHUNK en una sola consulta ``UNWIND``.
+
+    ``rows``: filas de ``document_structure_params`` (o ``chunk_structure_row``) de la misma
+    forma (usa ``iter_document_structure_batches``). Deja el mismo grafo que llamar a
+    ``extract_document_structure`` fila por fila, en el mismo orden. Devuelve el resumen
+    del resultado (``ResultSummary``).
+    """
+    rows = list(rows)
+    if not rows:
+        return None
+    shapes = {_shape_key(r) for r in rows}
+    if len(shapes) != 1:
+        raise ValueError(
+            "extract_document_structure_batch needs rows of the same shape; "
+            "split them with iter_document_structure_batches"
+        )
+    query = document_structure_batch_query(**document_structure_shape(rows[0]))
+    try:
+        return tx.run(query, rows=[dict(r) for r in rows]).consume()
+    except ClientError:
+        logger.error("Database error (batch)", exc_info=True)
+        raise
 
 
 ## PROCESAMIENTO DE DOCUMENT DATA OBJECT A GRAFO.
@@ -145,62 +348,7 @@ def extract_document_structure(
     ```
     """
     try:
-        parent_list = list(source_parent_uids or [])
-        query = """
-                MERGE (f:File {filename: $filename})
-                ON CREATE SET f.createdAt = timestamp()
-
-                MERGE (p:Page {filename: $filename, page_number: toInteger($page_number)})
-
-                MERGE (c:Chunk {chunk_id: $chunk_id})
-                ON CREATE SET c.page_content = $page_content,
-                              c.is_unitary = $is_unitary,
-                              c.embeddings = $embeddings,
-                              c.embeddings_dimensions = toInteger($embeddings_dimensions),
-                              c.embedding_encoder_info = $embedding_encoder_info,
-                              c.chunk_id_consecutive = toInteger($chunk_id_consecutive),
-                              c.filename = $filename,
-                              c.page_number = toInteger($page_number),
-                              c.source_document_uid = $source_document_uid,
-                              c.source_parent_uids = $source_parent_uids,
-                              c.doi_norm = $doi_norm,
-                              c.primary_parent_uid = $primary_parent_uid
-                ON MATCH SET c.page_content = $page_content,
-                             c.is_unitary = $is_unitary,
-                             c.embeddings = $embeddings,
-                             c.embeddings_dimensions = toInteger($embeddings_dimensions),
-                             c.embedding_encoder_info = $embedding_encoder_info,
-                             c.chunk_id_consecutive = toInteger($chunk_id_consecutive),
-                             c.filename = $filename,
-                             c.page_number = toInteger($page_number),
-                             c.source_document_uid = CASE WHEN $source_document_uid IS NULL THEN c.source_document_uid ELSE $source_document_uid END,
-                             c.source_parent_uids = CASE WHEN size($source_parent_uids) = 0 AND c.source_parent_uids IS NOT NULL THEN c.source_parent_uids ELSE $source_parent_uids END,
-                             c.doi_norm = CASE WHEN $doi_norm IS NULL THEN c.doi_norm ELSE $doi_norm END,
-                             c.primary_parent_uid = CASE WHEN $primary_parent_uid IS NULL THEN c.primary_parent_uid ELSE $primary_parent_uid END
-
-                MERGE (f)-[:CONTAINS]->(p)
-                MERGE (p)-[:HAS_CHUNK]->(c)
-
-            """
-        props = dict(extra_properties or {})
-        query = _scope_document_structure_query(
-            query,
-            scoped=saber_id is not None,
-            with_props=bool(props),
-            with_chunk_props=bool(chunk_properties),
-            with_file_props=bool(file_properties),
-        )
-        scope_params = {}
-        if saber_id is not None:
-            scope_params["saber_id"] = saber_id
-        if props:
-            scope_params["props"] = props
-        if chunk_properties:
-            scope_params["chunk_props"] = dict(chunk_properties)
-        if file_properties:
-            scope_params["file_props"] = dict(file_properties)
-        result = tx.run(
-            query,
+        params = document_structure_params(
             filename=filename,
             page_number=page_number,
             chunk_id=chunk_id,
@@ -211,11 +359,16 @@ def extract_document_structure(
             embedding_encoder_info=embedding_encoder_info,
             chunk_id_consecutive=chunk_id_consecutive,
             source_document_uid=source_document_uid,
-            source_parent_uids=parent_list,
+            source_parent_uids=source_parent_uids,
             doi_norm=doi_norm,
             primary_parent_uid=primary_parent_uid,
-            **scope_params,
+            saber_id=saber_id,
+            extra_properties=extra_properties,
+            chunk_properties=chunk_properties,
+            file_properties=file_properties,
         )
+        query = document_structure_query(**document_structure_shape(params))
+        result = tx.run(query, **params)
         return result
     except ClientError as e:
         logger.error("Database error", exc_info=True)
@@ -416,7 +569,7 @@ def delete_next_chunk_edges_for_chunks_tx(tx, chunk_ids: Sequence[str]) -> None:
 
 def repair_next_chunk_chain_tx(tx, chunk_ids: Sequence[str]) -> None:
     """
-    Parche qsar-lab: borrar NEXT_CHUNK que toquen estos ids y recrear cadena por chunk_id_consecutive.
+    Borra los NEXT_CHUNK que toquen estos ids y recrea la cadena por chunk_id_consecutive.
     Requiere que los chunks ya existan y compartan ámbito lógico.
     """
     delete_next_chunk_edges_for_chunks_tx(tx, chunk_ids)

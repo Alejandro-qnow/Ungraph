@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 from neo4j import GraphDatabase
 
 from ungraph.domain.repositories.tabular_repository import TabularRepository
+from ungraph.utils.cypher_identifiers import cypher_identifier as _ident
 from ungraph.domain.value_objects.tabular_data import TabularData
 from ungraph.domain.value_objects.tabular_schema import (
     ColumnMapping,
@@ -97,8 +98,8 @@ class Neo4jTabularRepository(TabularRepository):
             f"CREATE CONSTRAINT IF NOT EXISTS FOR (s:`{SOURCE_LABEL}`) "
             f"REQUIRE s.source IS UNIQUE"
         ]
-        row_label = proposal.resolved_row_label
-        key_props = proposal.row_key_property_names()
+        row_label = _ident(proposal.resolved_row_label, "row_label")
+        key_props = [_ident(k, "row_key_property") for k in proposal.row_key_property_names()]
         # Node key compuesta si hay >1 clave; UNIQUE simple si hay 1.
         if len(key_props) == 1:
             stmts.append(
@@ -116,13 +117,13 @@ class Neo4jTabularRepository(TabularRepository):
         for c in proposal.columns:
             if c.role not in (ColumnRole.DIMENSION_NODE, ColumnRole.RELATION_FK):
                 continue
-            label = c.resolved_target_label()
+            label = _ident(c.resolved_target_label(), "target_label")
             if label in seen:
                 continue
             seen.add(label)
             stmts.append(
                 f"CREATE CONSTRAINT IF NOT EXISTS FOR (t:`{label}`) "
-                f"REQUIRE t.`{c.resolved_target_key_property()}` IS UNIQUE"
+                f"REQUIRE t.`{_ident(c.resolved_target_key_property(), 'target_key_property')}` IS UNIQUE"
             )
         return stmts
 
@@ -182,7 +183,7 @@ class Neo4jTabularRepository(TabularRepository):
         value objects; se envuelven en backticks por robustez. Los valores van siempre
         como parámetros (``row.<param_key>``).
         """
-        row_label = proposal.resolved_row_label
+        row_label = _ident(proposal.resolved_row_label, "row_label")
         key_props = proposal.row_key_property_names()
         used: Dict[str, int] = {}
         param_keys: Dict[str, str] = {}
@@ -191,7 +192,7 @@ class Neo4jTabularRepository(TabularRepository):
         if proposal.row_key_columns:
             key_pairs = []
             for col in proposal.row_key_columns:
-                pk_prop = _sanitize(col)
+                pk_prop = _ident(_sanitize(col), "row_key_property")
                 pkey = self._param_key(col, used)
                 param_keys[col] = pkey
                 key_pairs.append(f"`{pk_prop}`: row.`{pkey}`")
@@ -217,7 +218,7 @@ class Neo4jTabularRepository(TabularRepository):
             ):
                 if c.column not in param_keys:
                     param_keys[c.column] = self._param_key(c.column, used)
-                prop = c.resolved_property_name()
+                prop = _ident(c.resolved_property_name(), "property_name")
                 set_items.append(f"n.`{prop}` = row.`{param_keys[c.column]}`")
         if set_items:
             parts.append("SET " + ", ".join(set_items))
@@ -231,9 +232,9 @@ class Neo4jTabularRepository(TabularRepository):
             if c.column not in param_keys:
                 param_keys[c.column] = self._param_key(c.column, used)
             pkey = param_keys[c.column]
-            target = c.resolved_target_label()
-            key_prop = c.resolved_target_key_property()
-            rel = c.resolved_relationship_type()
+            target = _ident(c.resolved_target_label(), "target_label")
+            key_prop = _ident(c.resolved_target_key_property(), "target_key_property")
+            rel = _ident(c.resolved_relationship_type(), "relationship_type")
             var = f"t{idx}"
             parts.append(
                 f"FOREACH (_ IN CASE WHEN row.`{pkey}` IS NULL THEN [] ELSE [1] END | "

@@ -19,7 +19,7 @@ class DocumentLoaderService(ABC):
     - Markdown (.md, .markdown)
     - Texto plano (.txt)
     - Word (.doc, .docx)
-    - PDF (.pdf) usando langchain-docling (IBM Docling)
+    - PDF (.pdf) con Docling (extra `pdf`), una página = un Document
     - Notebook Jupyter (.ipynb): una celda = un Document
     - Audio (.mp3, .wav, .ogg) (futuro - lejano)
     - Video (.mp4, .avi, .mkv) (futuro - lejano)

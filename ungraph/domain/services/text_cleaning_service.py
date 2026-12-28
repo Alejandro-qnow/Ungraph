@@ -23,7 +23,7 @@ class TextCleaningService(ABC):
         self,
         text: str,
         allowed_characters: Optional[str] = None,
-        remove_accents: bool = True
+        remove_accents: bool = False
     ) -> str:
         """
         Limpia un texto removiendo caracteres no deseados.
@@ -31,7 +31,7 @@ class TextCleaningService(ABC):
         Args:
             text: Texto a limpiar
             allowed_characters: Patrón de caracteres permitidos (opcional)
-            remove_accents: Si True, remueve acentos (default: True)
+            remove_accents: Si True, pasa a ASCII quitando acentos (default: False; por defecto se conserva el Unicode)
         
         Returns:
             Texto limpio

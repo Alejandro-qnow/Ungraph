@@ -143,6 +143,18 @@ class ChunkRepository(ABC):
         """Persiste hechos inferidos (Neo4j: Fact + Entity + MENTIONS)."""
         pass
 
+    def retire_relations(
+        self, chunk_id: str, keep_ids: List[str], extraction_method_prefix: str = "hybrid"
+    ) -> int:
+        """
+        Borra las relaciones :Entity->:Entity con ``provenance_ref = chunk_id`` cuyo
+        ``extraction_method`` empieza por ``extraction_method_prefix`` y cuyo id no está en
+        ``keep_ids``. Sirve para que una respuesta corregida retire lo que la anterior
+        afirmaba. Conserva las marcadas ``Invalid`` (un rechazo explícito). Devuelve
+        cuántas borró. Opcional: la implementación por defecto no lo soporta.
+        """
+        raise NotImplementedError
+
     @abstractmethod
     def save_relations(self, relations: List[Relation]) -> None:
         """

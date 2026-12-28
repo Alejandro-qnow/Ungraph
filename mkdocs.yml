@@ -76,6 +76,7 @@ nav:
   - Guías:
       - Inicio rápido: guides/sp-quickstart.md
       - Ingesta: guides/sp-ingestion.md
+      - Migrar a 0.2.2: guides/sp-migration-0.2.2.md
       - Búsqueda: guides/search.md
       - Patrones personalizados: guides/sp-custom-patterns.md
       - Medir la extracción: guides/sp-extraction-eval.md

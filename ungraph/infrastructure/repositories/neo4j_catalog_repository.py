@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from neo4j.exceptions import ClientError
+from neo4j.exceptions import ClientError, Neo4jError
 
 from ungraph.domain.repositories.catalog_repository import (
     BibliographicArticleRecord,
@@ -15,6 +16,9 @@ from ungraph.utils.graph_operations import graph_session
 
 logger = logging.getLogger(__name__)
 
+#: Un claim más viejo que esto (24 h) se considera abandonado.
+CLAIM_STALE_MS = 24 * 60 * 60 * 1000
+
 
 class Neo4jCatalogRepository(CatalogRepository):
     """Persist catalog rows for duplicate detection and bookkeeping."""
@@ -22,6 +26,8 @@ class Neo4jCatalogRepository(CatalogRepository):
     def __init__(self, database: str = "neo4j") -> None:
         self.database = database
         self._driver = None
+        self._claims_ready = False
+        self._claims_lock = threading.Lock()
 
     def _get_driver(self):
         if self._driver is None:
@@ -159,51 +165,81 @@ class Neo4jCatalogRepository(CatalogRepository):
             raise
 
     def try_claim_ingest(self, claim_key: str, holder_id: str) -> bool:
-        """Acquire ingest claim; returns False if another holder owns ``claim_key``."""
+        """Acquire ingest claim; returns False if another holder owns ``claim_key``.
+
+        Un claim de más de ``CLAIM_STALE_MS`` se da por abandonado (proceso interrumpido, o
+        versiones hasta la 0.2.1, que no los soltaban) y pasa a ``holder_id``.
+        """
 
         def work(tx):
+            # MERGE y SET toman el lock antes de leer quién tiene el claim.
             row = tx.run(
                 """
-                OPTIONAL MATCH (l:IngestClaim {claim_key: $ck})
-                RETURN l AS node, l.holder AS holder
-                LIMIT 1
+                MERGE (l:IngestClaim {claim_key: $ck})
+                SET l.claim_key = $ck
+                WITH l LIMIT 1
+                RETURN l.holder AS holder,
+                       coalesce(l.updatedAt, 0) < timestamp() - $stale AS stale
                 """,
                 ck=claim_key,
+                stale=CLAIM_STALE_MS,
             ).single()
-            if row is None or row["node"] is None:
-                tx.run(
-                    """
-                    CREATE (l:IngestClaim {claim_key: $ck, holder: $holder, updatedAt: timestamp()})
-                    """,
-                    ck=claim_key,
-                    holder=holder_id,
-                )
-                return True
-            holder = row.get("holder")
-            if holder is None or holder == holder_id:
-                tx.run(
-                    """
-                    MATCH (l:IngestClaim {claim_key: $ck})
-                    SET l.holder = coalesce(l.holder, $holder),
-                        l.updatedAt = timestamp()
-                    """,
-                    ck=claim_key,
-                    holder=holder_id,
-                )
-                r2 = tx.run(
-                    """
-                    MATCH (l:IngestClaim {claim_key: $ck})
-                    RETURN l.holder = $holder AS ok
-                    """,
-                    ck=claim_key,
-                    holder=holder_id,
-                ).single()
-                return bool(r2 and r2.get("ok"))
-            return False
+            if row["holder"] not in (None, holder_id) and not row["stale"]:
+                return False
+            tx.run(
+                """
+                MATCH (l:IngestClaim {claim_key: $ck})
+                SET l.holder = $holder, l.updatedAt = timestamp()
+                """,
+                ck=claim_key,
+                holder=holder_id,
+            ).consume()
+            return True
 
-        driver = self._get_driver()
-        with driver.session(database=self.database) as session:
-            return bool(session.execute_write(lambda tx: work(tx)))
+        self._ensure_claims_unique()
+        with self._get_driver().session(database=self.database) as session:
+            return bool(session.execute_write(work))
+
+    def _ensure_claims_unique(self) -> None:
+        """Sin la restricción, dos MERGE simultáneos crean dos claims y ganan los dos."""
+        with self._claims_lock:
+            if self._claims_ready:
+                return
+            try:
+                with self._get_driver().session(database=self.database) as session:
+                    session.execute_write(
+                        lambda tx: tx.run(
+                            """
+                            MATCH (l:IngestClaim)
+                            WITH l ORDER BY coalesce(l.updatedAt, 0) DESC
+                            WITH l.claim_key AS key, collect(l) AS claims
+                            WHERE key IS NOT NULL
+                            UNWIND claims[1..] AS repeated
+                            DELETE repeated
+                            """
+                        ).consume()
+                    )
+                    session.run(
+                        "CREATE CONSTRAINT IF NOT EXISTS FOR (l:IngestClaim) "
+                        "REQUIRE l.claim_key IS UNIQUE"
+                    ).consume()
+            except Neo4jError as exc:  # p. ej. un usuario sin permisos de esquema
+                logger.warning(
+                    "Could not create the IngestClaim constraint; concurrent ingests of the "
+                    "same DOI may not be detected: %s",
+                    exc,
+                )
+            self._claims_ready = True
+
+    def release_claim(self, claim_key: str, holder_id: str) -> None:
+        with self._get_driver().session(database=self.database) as session:
+            session.execute_write(
+                lambda tx: tx.run(
+                    "MATCH (l:IngestClaim {claim_key: $ck, holder: $holder}) DELETE l",
+                    ck=claim_key,
+                    holder=holder_id,
+                ).consume()
+            )
 
     def _scalar(self, q: str, **params) -> bool:
         driver = self._get_driver()

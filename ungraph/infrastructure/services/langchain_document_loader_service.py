@@ -5,6 +5,7 @@ Implementa DocumentLoaderService usando LangChain.
 Envuelve el código existente del notebook.
 """
 
+from importlib.util import find_spec
 from typing import List
 from pathlib import Path
 import logging
@@ -18,20 +19,23 @@ from ungraph.infrastructure.services.html_cir_extractor import extract_web_docum
 
 # Imports de LangChain (infrastructure puede usar frameworks)
 from langchain_community.document_loaders import (
-    UnstructuredMarkdownLoader,
     UnstructuredWordDocumentLoader,
     TextLoader
 )
 
-# Importar Docling para PDFs (opcional, puede no estar instalado)
-try:
-    from langchain_docling import DoclingLoader
-    DOCLING_AVAILABLE = True
-except ImportError:
-    DOCLING_AVAILABLE = False
+# Docling lee los PDF y es opcional (extra `pdf`). Que `langchain_docling` se pueda importar no
+# basta: desde la versión 3 instala un Docling recortado, sin `docling-parse`, que es quien abre
+# un PDF. Se miran las piezas sin importarlas: cargarlas tarda segundos.
+DOCLING_AVAILABLE = all(
+    find_spec(module) is not None for module in ("docling", "docling_parse", "pypdfium2")
+)
+PDF_INSTALL_HINT = (
+    "Leer PDF pide el extra `pdf`. Instala con: pip install 'ungraph[pdf]'"
+)
 
 # Importar función de detección de encoding
 from ...utils.handlers import detect_encoding
+from ...utils.markdown_text import clean_markdown, drop_embedded_data, fenced_code
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +48,7 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
     - Markdown (.md, .markdown)
     - Texto plano (.txt)
     - Word (.doc, .docx)
-    - PDF (.pdf) usando langchain-docling (IBM Docling)
+    - PDF (.pdf) con Docling (extra `pdf`): una página = un Document
     - HTML (.html, .htm) vía CIR (extracción estructurada y markdown outline)
     - Notebooks Jupyter (.ipynb, nbformat v4): una celda = un Document
     """
@@ -104,35 +108,26 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         else:
             raise ValueError(f"Tipo de archivo no soportado: {suffix}")
     
+    def _clean_markdown(self, text: str) -> str:
+        """Limpia la prosa y conserva la estructura Markdown (sangría, tablas y código)."""
+        if not self.text_cleaning_service:
+            return text
+        return clean_markdown(text, self.text_cleaning_service.clean)
+
     def _load_markdown(self, file_path: Path, clean: bool) -> List[Document]:
-        """Carga un archivo Markdown."""
-        logger.info(f"Cargando archivo Markdown: {file_path}")
-
-        loader = UnstructuredMarkdownLoader(str(file_path))
-        langchain_docs = loader.load()
-
-        documents = []
-        for lc_doc in langchain_docs:
-            content = lc_doc.page_content
-
-            # Limpiar si está habilitado
-            if clean and self.text_cleaning_service:
-                content = self.text_cleaning_service.clean(content)
-
-            # Crear entidad Document del dominio
-            doc = Document.create(
+        """Carga un archivo Markdown tal cual: encabezados, tablas, enlaces y código."""
+        (source,) = self._load_txt(file_path, clean=False)
+        content = drop_embedded_data(source.content)
+        if clean:
+            content = self._clean_markdown(content)
+        return [
+            Document.create(
                 content=content,
                 filename=file_path.name,
                 file_type=DocumentType.MARKDOWN.value,
-                metadata={
-                    'file_path': str(file_path),
-                    **lc_doc.metadata
-                }
+                metadata=dict(source.metadata),
             )
-            documents.append(doc)
-
-        logger.info(f"Archivo cargado exitosamente. Documentos generados: {len(documents)}")
-        return documents
+        ]
 
     def _load_notebook(
         self, file_path: Path, clean: bool, max_output_chars: int = 2000
@@ -168,8 +163,8 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
                 content = self._format_code_cell(source, lang, texts, max_output_chars)
             else:
                 content = source
-                if clean and self.text_cleaning_service:
-                    content = self.text_cleaning_service.clean(content)
+                if clean:
+                    content = self._clean_markdown(content)
                 if not content.strip():
                     continue
 
@@ -205,10 +200,7 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         source: str, lang: str, texts: List[str], max_output_chars: int
     ) -> str:
         """Código en bloque cercado + salidas de texto (truncadas) bajo ``Salida:``."""
-        fence = "```"
-        while fence in source:
-            fence += "`"
-        parts = [f"{fence}{lang}\n{source.rstrip()}\n{fence}"]
+        parts = [fenced_code(source.rstrip(), lang)]
         out = "\n".join(t.rstrip("\n") for t in texts if t and t.strip())
         if out:
             if max_output_chars is not None and len(out) > max_output_chars:
@@ -231,8 +223,8 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         source_id = (source_url or "").strip() or str(file_path.resolve())
         web_doc = extract_web_document(raw, source_id=source_id, recipe=recipe)
         content = web_doc.to_markdown_outline()
-        if clean and self.text_cleaning_service:
-            content = self.text_cleaning_service.clean(content)
+        if clean:
+            content = self._clean_markdown(content)
         if not content.strip():
             raise ValueError(f"Sin contenido extraíble del HTML: {file_path}")
         meta = {
@@ -359,36 +351,48 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
         logger.info(f"Archivo cargado exitosamente. Documentos generados: {len(documents)}")
         return documents
     
+    @staticmethod
+    def _pdf_embedded_text(file_path: Path) -> List[str]:
+        """El texto que trae el propio PDF, una entrada por página (vacía si es un escaneo)."""
+        import pypdfium2
+        from docling.utils.locks import pypdfium2_lock  # PDFium no admite uso concurrente
+
+        with pypdfium2_lock:
+            pdf = pypdfium2.PdfDocument(str(file_path))
+            try:
+                return [
+                    page.get_textpage().get_text_bounded().replace("\r\n", "\n")
+                    for page in pdf
+                ]
+            finally:
+                pdf.close()
+
     def _load_pdf(self, file_path: Path, clean: bool) -> List[Document]:
         """
-        Carga un archivo PDF usando langchain-docling (IBM Docling).
-        
-        Docling proporciona mejor extracción de texto y metadatos que otros loaders,
-        incluyendo información sobre estructura del documento, tablas, imágenes, etc.
+        Carga un PDF con Docling: un Document por página con texto.
 
-        Reusa un ``DocumentConverter`` compartido entre llamadas (creado una sola
-        vez, lazy) en vez de dejar que ``DoclingLoader`` inicialice el pipeline
-        completo (modelos de layout/tabla/OCR) en cada PDF -- confirmado en
-        logs reales que esa reinicialización agrega ~3-5s de overhead puro por
-        documento antes de la conversión real, sobre todo relevante al procesar
-        decenas de PDFs en lote (``scripts/extract_corpus_pdfs.py``).
+        `page_number` es la página del archivo, aunque haya páginas vacías antes. Cada página
+        va en Markdown (encabezados, listas y tablas). Si Docling deja una página sin texto (p. ej.
+        porque falla su OCR, que no detiene la conversión), se usa el texto que trae el propio PDF
+        y queda un aviso en el log: nunca se pierde una página en silencio.
+
+        Reusa un ``DocumentConverter`` entre llamadas: inicializar el pipeline (modelos de
+        layout, tablas y OCR) en cada PDF agrega segundos por documento.
 
         Args:
             file_path: Ruta al archivo PDF
             clean: Si True, limpia el texto antes de procesar
 
         Returns:
-            Lista de Document entities
+            Lista de Document entities, en el orden de las páginas
 
         Raises:
-            ImportError: Si langchain-docling no está instalado
+            ImportError: Si falta el lector de PDF (extra `pdf`)
+            ValueError: Si ninguna página tiene texto
             RuntimeError: Si hay un error al cargar el PDF
         """
         if not DOCLING_AVAILABLE:
-            raise ImportError(
-                "langchain-docling no está instalado. "
-                "Instala con: pip install langchain-docling"
-            )
+            raise ImportError(PDF_INSTALL_HINT)
 
         logger.info(f"Cargando archivo PDF con Docling: {file_path}")
 
@@ -397,46 +401,62 @@ class LangChainDocumentLoaderService(DocumentLoaderService):
                 from docling.document_converter import DocumentConverter
 
                 self._docling_converter = DocumentConverter()
-            loader = DoclingLoader(str(file_path), converter=self._docling_converter)
-            langchain_docs = loader.load()
-            
-            documents = []
-            for lc_doc in langchain_docs:
-                content = lc_doc.page_content
-                
-                # Limpiar si está habilitado
-                if clean and self.text_cleaning_service:
-                    content = self.text_cleaning_service.clean(content)
-                
-                # Extraer metadatos de Docling (puede incluir información de estructura)
-                metadata = {
-                    'file_path': str(file_path),
-                    'file_type': 'pdf',
-                    **lc_doc.metadata
-                }
-                
-                # Docling puede proporcionar metadatos adicionales como:
-                # - page_number: número de página
-                # - document_structure: información sobre estructura del documento
-                # - tables: información sobre tablas extraídas
-                # - images: información sobre imágenes
-                
-                # Crear entidad Document del dominio
-                doc = Document.create(
-                    content=content,
-                    filename=file_path.name,
-                    file_type=DocumentType.PDF.value,
-                    metadata=metadata
+            result = self._docling_converter.convert(str(file_path), raises_on_error=False)
+            errors = [str(getattr(e, "error_message", e)) for e in (result.errors or [])]
+            embedded = self._pdf_embedded_text(file_path)
+            parsed = result.document
+            pages = []
+            recovered = []
+            for number in range(1, len(embedded) + 1):
+                content = (
+                    parsed.export_to_markdown(page_no=number, image_placeholder="")
+                    if number in parsed.pages
+                    else ""
                 )
-                documents.append(doc)
-            
-            logger.info(
-                f"PDF cargado exitosamente con Docling. "
-                f"Documentos generados: {len(documents)}"
-            )
-            return documents
-            
+                if not content.strip() and embedded[number - 1].strip():
+                    content = embedded[number - 1]
+                    recovered.append(number)
+                pages.append((number, content))
         except Exception as e:
             logger.error(f"Error al cargar PDF con Docling: {e}", exc_info=True)
             raise RuntimeError(f"Error al cargar PDF {file_path}: {e}") from e
 
+        if recovered:
+            logger.warning(
+                "Docling dejó sin texto las páginas %s de %s; se usa el texto del PDF, sin estructura",
+                recovered,
+                file_path.name,
+            )
+        if errors:
+            logger.warning(
+                "Docling leyó %s con %d errores; el primero: %s",
+                file_path.name,
+                len(errors),
+                errors[0][:300],
+            )
+
+        documents = []
+        for number, content in pages:
+            if clean:
+                content = self._clean_markdown(content)
+            if not content.strip():
+                continue
+            documents.append(
+                Document.create(
+                    content=content,
+                    filename=file_path.name,
+                    file_type=DocumentType.PDF.value,
+                    metadata={
+                        'file_path': str(file_path),
+                        'file_type': 'pdf',
+                        'page_number': number,
+                        'page_count': len(pages),
+                    },
+                )
+            )
+        if not documents:
+            detail = f" (Docling: {errors[0][:300]})" if errors else ""
+            raise ValueError(f"El PDF no tiene texto en ninguna página: {file_path}{detail}")
+
+        logger.info(f"PDF cargado con Docling: {len(documents)} de {len(pages)} páginas con texto")
+        return documents

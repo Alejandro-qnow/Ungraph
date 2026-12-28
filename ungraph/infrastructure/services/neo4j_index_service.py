@@ -12,6 +12,11 @@ from neo4j import GraphDatabase
 from ungraph.domain.services.index_service import IndexService
 from ungraph.utils.graph_operations import graph_session
 from ungraph.core.configuration import _env
+from ungraph.utils.cypher_identifiers import (
+    bounded_int,
+    cypher_analyzer,
+    cypher_identifier,
+)
 
 logger = logging.getLogger(__name__) 
 
@@ -56,6 +61,10 @@ class Neo4jIndexService(IndexService):
         sintaxis es idempotente (`IF NOT EXISTS`), así que ya no hace falta
         distinguir "ya existe" de un error real.
         """
+        index_name = cypher_identifier(index_name, "index_name")
+        node_label = cypher_identifier(node_label, "node_label")
+        property_name = cypher_identifier(property_name, "property_name")
+        dimensions = bounded_int(dimensions, 1, 65536, "dimensions")
         query = f"""
         CREATE VECTOR INDEX {index_name} IF NOT EXISTS
         FOR (n:{node_label}) ON (n.{property_name})
@@ -101,6 +110,10 @@ class Neo4jIndexService(IndexService):
         
         Basado en setup_advanced_indexes del notebook.
         """
+        index_name = cypher_identifier(index_name, "index_name")
+        node_label = cypher_identifier(node_label, "node_label")
+        property_name = cypher_identifier(property_name, "property_name")
+        analyzer = cypher_analyzer(analyzer, "analyzer")
         query = f"""
         CREATE FULLTEXT INDEX {index_name} IF NOT EXISTS
         FOR (c:{node_label})
@@ -143,6 +156,9 @@ class Neo4jIndexService(IndexService):
         
         Basado en setup_advanced_indexes del notebook.
         """
+        index_name = cypher_identifier(index_name, "index_name")
+        node_label = cypher_identifier(node_label, "node_label")
+        property_name = cypher_identifier(property_name, "property_name")
         query = f"""
         CREATE INDEX {index_name} IF NOT EXISTS
         FOR (c:{node_label})
@@ -226,6 +242,7 @@ class Neo4jIndexService(IndexService):
         Raises:
             ValueError: Si el índice no existe o no se puede eliminar
         """
+        index_name = cypher_identifier(index_name, "index_name")
         driver = self._get_driver()
         try:
             with driver.session(database=self.database) as session:
@@ -239,9 +256,12 @@ class Neo4jIndexService(IndexService):
                     pass
                 
                 # Si falla, intentar como índice vectorial
-                query = f"CALL db.index.vector.drop('{index_name}')"
+                # El nombre va como parámetro (el procedimiento lo admite).
+                query = "CALL db.index.vector.drop($index_name)"
                 try:
-                    session.execute_write(lambda tx: tx.run(query))
+                    session.execute_write(
+                        lambda tx: tx.run(query, index_name=index_name)
+                    )
                     logger.info(f"Vector index '{index_name}' dropped successfully")
                 except Exception as e:
                     logger.warning(f"Could not drop index '{index_name}': {e}")
@@ -288,6 +308,9 @@ class Neo4jIndexService(IndexService):
         Raises:
             Exception: Si ocurre un error durante la limpieza
         """
+        if node_labels:
+            # Validar TODAS las etiquetas antes de borrar nada.
+            node_labels = [cypher_identifier(l, "node_label") for l in node_labels]
         driver = self._get_driver()
         try:
             with driver.session(database=self.database) as session:

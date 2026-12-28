@@ -13,8 +13,6 @@ Diseño:
 - Orquestación (``score_chunk_sets`` / ``evaluate_chunking_downstream``): calcula
   embeddings con un ``embedder`` inyectado y (opcionalmente) trocea con
   ``ChunkingMaster``. Infra lazy: nada de sentence-transformers en import-time.
-
-Ver ``article/ETI/EXTRACT-TRANSFORM-INFER.md`` (¿cómo mido el chunking?).
 """
 
 from __future__ import annotations

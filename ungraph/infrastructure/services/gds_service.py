@@ -9,6 +9,11 @@ import logging
 from typing import Optional, Dict, Any, List
 from neo4j import GraphDatabase
 
+from ungraph.utils.cypher_identifiers import (
+    cypher_identifier,
+    cypher_relationship_type,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -78,6 +83,20 @@ class GDSService:
             RuntimeError: Si GDS no está disponible
             ValueError: Si el algoritmo no es válido
         """
+        # Validar antes de tocar el driver. graph_name va siempre como
+        # parámetro ($graph_name); write_property y los tipos de relación
+        # también, pero se validan porque acaban como nombre de propiedad /
+        # tipo en el grafo.
+        if not isinstance(graph_name, str) or not graph_name:
+            raise ValueError("Invalid graph_name: expected non-empty str")
+        write_property = cypher_identifier(write_property, "write_property")
+        if relationship_types is None:
+            relationship_types = ["NEXT_CHUNK", "MENTIONS"]
+        relationship_types = [
+            cypher_relationship_type(rt, "relationship_type")
+            for rt in relationship_types
+        ]
+
         if not self._check_gds_available():
             raise RuntimeError(
                 "GDS is not available. Install with: pip install ungraph[gds] "
@@ -86,9 +105,6 @@ class GDSService:
         
         if algorithm not in ["louvain", "leiden"]:
             raise ValueError(f"Algorithm must be 'louvain' or 'leiden', got: {algorithm}")
-        
-        if relationship_types is None:
-            relationship_types = ["NEXT_CHUNK", "MENTIONS"]
         
         driver = self._get_driver()
         
@@ -99,19 +115,19 @@ class GDSService:
                 
                 # 2. Ejecutar algoritmo de detección de comunidades
                 if algorithm == "louvain":
-                    query = f"""
-                    CALL gds.louvain.stream('{graph_name}')
+                    query = """
+                    CALL gds.louvain.stream($graph_name)
                     YIELD nodeId, communityId
                     RETURN gds.util.asNode(nodeId) as node, communityId
                     """
                 else:  # leiden
-                    query = f"""
-                    CALL gds.leiden.stream('{graph_name}')
+                    query = """
+                    CALL gds.leiden.stream($graph_name)
                     YIELD nodeId, communityId
                     RETURN gds.util.asNode(nodeId) as node, communityId
                     """
                 
-                result = session.run(query)
+                result = session.run(query, graph_name=graph_name)
 
                 # 3. Escribir community_id de vuelta a los nodos.
                 # gds.louvain.write (GDS 2.24) no produce `ranIterations`/
@@ -120,23 +136,27 @@ class GDSService:
                 # `ranIterations` (es `ranLevels`). Verificado con
                 # `SHOW PROCEDURES YIELD name, signature`.
                 if algorithm == "louvain":
-                    write_query = f"""
-                    CALL gds.louvain.write('{graph_name}', {{
-                        writeProperty: '{write_property}'
-                    }})
+                    write_query = """
+                    CALL gds.louvain.write($graph_name, {
+                        writeProperty: $write_property
+                    })
                     YIELD communityCount, ranLevels
                     RETURN communityCount, ranLevels, null AS didConverge
                     """
                 else:  # leiden
-                    write_query = f"""
-                    CALL gds.leiden.write('{graph_name}', {{
-                        writeProperty: '{write_property}'
-                    }})
+                    write_query = """
+                    CALL gds.leiden.write($graph_name, {
+                        writeProperty: $write_property
+                    })
                     YIELD communityCount, ranLevels, didConverge
                     RETURN communityCount, ranLevels, didConverge
                     """
 
-                write_result = session.run(write_query)
+                write_result = session.run(
+                    write_query,
+                    graph_name=graph_name,
+                    write_property=write_property,
+                )
                 stats = write_result.single()
 
                 logger.info(f"Detected {stats['communityCount']} communities using {algorithm}")
@@ -169,19 +189,21 @@ class GDSService:
             return
         
         # Crear grafo proyectado
-        rel_types_str = ", ".join([f"'{rt}'" for rt in relationship_types])
-        
-        create_query = f"""
+        create_query = """
         CALL gds.graph.project(
-            '{graph_name}',
+            $graph_name,
             'Chunk',
-            [{rel_types_str}]
+            $rel_types
         )
         YIELD graphName, nodeCount, relationshipCount
         RETURN graphName, nodeCount, relationshipCount
         """
         
-        result = session.run(create_query)
+        result = session.run(
+            create_query,
+            graph_name=graph_name,
+            rel_types=list(relationship_types),
+        )
         stats = result.single()
         logger.info(
             f"Created graph projection '{graph_name}': "
@@ -228,6 +250,9 @@ class GDSService:
         Raises:
             RuntimeError: Si GDS no está disponible.
         """
+        community_property = cypher_identifier(
+            community_property, "community_property"
+        )
         if not self._check_gds_available():
             raise RuntimeError(
                 "GDS is not available. Install with: pip install ungraph[gds] "

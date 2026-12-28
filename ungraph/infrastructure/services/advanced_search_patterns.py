@@ -8,6 +8,8 @@ Requieren instalar: pip install ungraph[gds]
 import re
 from typing import Dict, Any, Tuple, List, Optional
 
+from ungraph.utils.cypher_identifiers import bounded_int
+
 
 class AdvancedSearchPatterns:
     """
@@ -72,9 +74,9 @@ class AdvancedSearchPatterns:
         valid_label_pattern = re.compile(r'^[A-Z][a-zA-Z0-9_]*$')
         valid_rel_pattern = re.compile(r'^[A-Z][A-Z0-9_]*$')
         
-        if not valid_label_pattern.match(entity_label):
+        if not valid_label_pattern.fullmatch(entity_label):
             raise ValueError(f"Invalid entity_label: {entity_label}")
-        if not valid_rel_pattern.match(mentions_relationship):
+        if not valid_rel_pattern.fullmatch(mentions_relationship):
             raise ValueError(f"Invalid mentions_relationship: {mentions_relationship}")
         
         query = f"""
@@ -162,8 +164,8 @@ class AdvancedSearchPatterns:
             ...     max_depth=1
             ... )
         """
-        if max_depth < 1 or max_depth > 3:
-            raise ValueError("max_depth must be between 1 and 3")
+        # Se interpola en ``[*1..N]``: solo int estricto (no bool/float/str).
+        max_depth = bounded_int(max_depth, 1, 3, "max_depth")
         
         query = f"""
         // 1. Buscar chunk central
