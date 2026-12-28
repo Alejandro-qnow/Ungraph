@@ -9,8 +9,7 @@ Audiencia: developer. Argumento ETI (no duplicar aquí): [`../concepts/eti-spine
 2. `pip install ungraph` (para leer PDF, `pip install 'ungraph[pdf]'`).
 3. Archivo accesible en disco (`.md`, `.txt`, `.docx`, `.pdf`, `.html`/`.htm`).
 
-Un `.md` se guarda como Markdown: conserva encabezados, tablas, enlaces y código. Para que cada
-chunk quede dentro de una sección, usa `chunking_strategy="markdown_header"`.
+Un `.md` se guarda como Markdown: conserva encabezados, tablas, enlaces y código.
 
 **Resultado observable al final:** lista de `Chunk` y topología léxica File → Page → Chunk (patrón por defecto).
 
