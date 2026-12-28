@@ -24,6 +24,7 @@ import re
 
 from ungraph.domain.value_objects.entity_quality import is_low_value_entity_name
 from ungraph.domain.value_objects.relation_types import STRUCTURAL_RELATION_TYPES
+from ungraph.utils.cypher_identifiers import cypher_relationship_type
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +247,10 @@ def detect_entity_communities_attributed(
     (evita O(n^2) sobre miles de entidades). Degrada a ``{}`` si GDS no está
     disponible, igual que ``detect_entity_communities``.
     """
+    # Se interpola en MERGE/DELETE de aristas temporales: validar antes de tocar el driver.
+    scratch_relationship_type = cypher_relationship_type(
+        scratch_relationship_type, "scratch_relationship_type"
+    )
     try:
         with driver.session(database=database) as session:
             session.run("RETURN gds.version() AS v").single()

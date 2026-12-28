@@ -150,7 +150,9 @@ class UnPipeline:
     def _ensure_database(self) -> None:
         from ungraph.utils.graph_operations import graph_session
 
-        database = self._target["database"]
+        from ungraph.utils.cypher_identifiers import cypher_database_name
+
+        database = cypher_database_name(self._target["database"], "database")
         driver = graph_session()
         try:
             with driver.session(database="system") as s:

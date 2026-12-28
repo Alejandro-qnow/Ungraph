@@ -100,7 +100,7 @@ class GraphRAGSearchPatterns:
         # Validar nombres de propiedades (solo alfanuméricos y underscore)
         valid_prop_pattern = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]*$')
         for key in metadata_filters.keys():
-            if not valid_prop_pattern.match(key):
+            if not valid_prop_pattern.fullmatch(key):
                 raise ValueError(f"Invalid property name: {key}")
         
         # Construir condiciones de filtro usando parámetros
@@ -170,11 +170,11 @@ class GraphRAGSearchPatterns:
         valid_label_pattern = re.compile(r'^[A-Z][a-zA-Z0-9_]*$')
         valid_rel_pattern = re.compile(r'^[A-Z][A-Z0-9_]*$')  # Relationship types deben ser UPPERCASE
         
-        if not valid_label_pattern.match(parent_label):
+        if not valid_label_pattern.fullmatch(parent_label):
             raise ValueError(f"Invalid parent_label: {parent_label}")
-        if not valid_label_pattern.match(child_label):
+        if not valid_label_pattern.fullmatch(child_label):
             raise ValueError(f"Invalid child_label: {child_label}")
-        if not valid_rel_pattern.match(relationship_type):
+        if not valid_rel_pattern.fullmatch(relationship_type):
             raise ValueError(f"Invalid relationship_type: {relationship_type}")
         
         query = f"""
