@@ -65,7 +65,27 @@ class BulkIngestDocumentsUseCase:
         holder_base = uuid.uuid4().hex[:12]
         max_workers = getattr(self._settings, "ingest_max_workers", 4)
 
-        def _run_one(ix: int, file_path: Path) -> Tuple[Path, str, Optional[str]]:
+        def _run_claimed(ix: int, file_path: Path) -> Tuple[Path, str, Optional[str]]:
+            """Reserva el DOI solo mientras se ingiere; después, los duplicados los ve el catálogo."""
+            meta = per_file_kwargs.get(file_path, {})
+            claim_key = normalize_doi(meta.get("doi"))
+            if not claim_key:
+                return _run_one(file_path)
+            identity: Optional[DocumentIdentity] = meta.get("document_identity")
+            if identity is not None and identity.saber_id is not None:
+                claim_key = saber_claim_key(identity.saber_id, claim_key)
+            holder = f"bulk-{holder_base}-{ix}"
+            if not self._catalog.try_claim_ingest(claim_key, holder):
+                return (file_path, "skipped", "claim_not_acquired_same_doi")
+            try:
+                return _run_one(file_path)
+            finally:
+                try:
+                    self._catalog.release_claim(claim_key, holder)
+                except Exception as exc:  # el documento ya está resuelto; el claim caduca
+                    logger.warning("Could not release ingest claim %s: %s", claim_key, exc)
+
+        def _run_one(file_path: Path) -> Tuple[Path, str, Optional[str]]:
             meta = dict(per_file_kwargs.get(file_path, {}))
             doi = meta.pop("doi", None)
             external_id = meta.pop("external_id", None)
@@ -78,11 +98,6 @@ class BulkIngestDocumentsUseCase:
             saber_id = identity.saber_id if identity is not None else None
             logical_name = identity.name_for(file_path) if identity is not None else None
             n_doi = normalize_doi(doi)
-            claim_key = n_doi
-            if n_doi and saber_id is not None:
-                claim_key = saber_claim_key(saber_id, n_doi)
-            if n_doi and not self._catalog.try_claim_ingest(claim_key, f"bulk-{holder_base}-{ix}"):
-                return (file_path, "skipped", "claim_not_acquired_same_doi")
             guard_kw: Dict[str, Any] = {}
             if saber_id is not None:
                 # Solo se pasa con ámbito: guards de terceros siguen funcionando sin él.
@@ -160,7 +175,7 @@ class BulkIngestDocumentsUseCase:
 
         outcomes: List[Tuple[Path, str, Optional[str]]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futs = {pool.submit(_run_one, i, p): p for i, p in enumerate(paths)}
+            futs = {pool.submit(_run_claimed, i, p): p for i, p in enumerate(paths)}
             iterator: Any = concurrent.futures.as_completed(futs)
             if use_tqdm_progress:
                 try:

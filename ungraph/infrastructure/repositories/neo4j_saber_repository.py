@@ -135,7 +135,7 @@ DELETE l
 RETURN count(l) AS n
 """
 
-# Al ingerir por lotes con DOI queda un claim que impediría volver a ingerir el documento.
+# Hasta la 0.2.1 la ingesta por lotes con DOI dejaba un claim que impide volver a ingerir.
 _Q_DELETE_DOCUMENT_CLAIMS = """
 MATCH (a:BibliographicArticle {saberId: $saber_id})
 WHERE a.canonical_filename IN $docs AND a.doi_norm IS NOT NULL

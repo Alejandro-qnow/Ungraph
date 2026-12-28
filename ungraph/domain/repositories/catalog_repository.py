@@ -77,3 +77,9 @@ class CatalogRepository(ABC):
         """
 
         ...
+
+    def release_claim(self, claim_key: str, holder_id: str) -> None:
+        """Release ``claim_key`` if ``holder_id`` owns it.
+
+        No es abstracto para no romper implementaciones de terceros: sin él, el lock se queda.
+        """
