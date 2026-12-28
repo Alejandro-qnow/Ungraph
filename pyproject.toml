@@ -156,6 +156,12 @@ eval = [
     "deepeval>=3.9.9",
 ]
 
+[tool.uv]
+# Solo afecta al uv.lock, no a los metadatos publicados. gliner (extra infer-gliner)
+# exige transformers<5.23, y esas versiones de transformers aún usan torch.jit.script,
+# que torch 2.16 retiró. Quitar cuando gliner acepte transformers>=5.25.
+constraint-dependencies = ["torch<2.16"]
+
 [tool.isort]
 profile = "black"
 

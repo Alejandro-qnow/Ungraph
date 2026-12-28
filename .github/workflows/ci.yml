@@ -218,6 +218,44 @@ jobs:
       run: |
         uv run --frozen --no-sync pytest tests/ -v -m e2e --tb=short --timeout=300 --timeout-method=thread
 
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: "latest"
+
+    # Exporta exactamente lo que fija uv.lock (todas las extras, sin el propio proyecto).
+    # pip-audit usa OSV: el servicio PyPI por defecto falla con MemoryError en el JSON de algunos paquetes
+    # y OSV además da versión de corrección. --no-deps/--disable-pip: el export ya es el cierre transitivo completo.
+    - name: Export locked requirements
+      run: |
+        uv export --frozen --no-hashes --no-emit-project --all-extras --format requirements-txt -o "$RUNNER_TEMP/requirements-locked.txt"
+
+    # Ignores justificados (revisar cada vez que Dependabot proponga subir estos paquetes):
+    # - CVE-2026-137940 (pillow 13.0.0): sin versión corregida publicada.
+    # - CVE-2026-150312 (pypdf <7.2): todas las versiones de neo4j-graphrag, que trae langchain-neo4j,
+    #   exigen pypdf<7. Ungraph no lee PDF con pypdf (usa docling).
+    # - CVE-2026-145808 (transformers <5.25): gliner 0.2.30 (extra experimental infer-gliner) exige
+    #   transformers<5.23 y el lock resuelve una sola versión para todas las extras. Sin ese extra,
+    #   pip instala una transformers corregida.
+    - name: Audit dependencies with pip-audit
+      run: |
+        uvx pip-audit -r "$RUNNER_TEMP/requirements-locked.txt" -s osv --no-deps --disable-pip --strict \
+          --ignore-vuln CVE-2026-137940 \
+          --ignore-vuln CVE-2026-150312 \
+          --ignore-vuln CVE-2026-145808
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

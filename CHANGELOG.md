@@ -63,14 +63,55 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
   fragmentos discontinuos y equivalencias `same-as`; sirve para corpus como eHealth-KD.
 - `ungraph.evaluation.redfm`: cargador del formato RED^FM (Babelscape), con pasajes en
   varios idiomas, entre ellos español. Ungraph no distribuye los datos.
+- `ungraph.utils.cypher_identifiers`: validación única de los identificadores que se
+  interpolan en Cypher (etiquetas, propiedades, índices, analizadores fulltext, nombres de
+  base de datos, profundidades). Se aplica en índices, GDS, patrones de búsqueda, el
+  repositorio tabular, `UnPipeline` y el descubrimiento de conocimiento.
+- CI: job `Dependency audit` (pip-audit sobre `uv.lock`, fuente OSV) y Dependabot semanal
+  para `uv` y GitHub Actions.
+- Fábricas inyectables: `create_ingest_document_use_case` y
+  `create_bulk_ingest_documents_use_case` aceptan (keyword-only, opcionales)
+  `embedding_service`, `chunking_service`, `document_loader_service` y `chunk_repository`;
+  la de lotes también `duplicate_guard`. Lo inyectado se usa tal cual: con
+  `embedding_service` no se carga ningún modelo. Sin inyecciones, el comportamiento no cambia.
+  `inference_mode="none"` sigue siendo la forma de ingerir sin inferencia.
+- Escritura por lotes: `Neo4jChunkRepository(batch_size=N)` escribe los chunks con `UNWIND`
+  en lotes de hasta `N` filas (por defecto, fila a fila como antes). La consulta por lotes se
+  deriva de la de una fila (`DOCUMENT_STRUCTURE_QUERY`), así que ambas dejan el mismo grafo.
+  Funciones públicas: `chunk_structure_row`, `chunk_lineage_params`,
+  `document_structure_query`, `document_structure_batch_query`,
+  `iter_document_structure_batches` y `extract_document_structure_batch`.
+  `_chunk_lineage_params` queda como alias.
 
 ### Changed
+- **Limpieza de texto, cambio de comportamiento:** `SimpleTextCleaningService.clean` (y la
+  limpieza por defecto de la ingesta) ya no quita tildes ni reemplaza por espacio lo que no
+  sea ASCII básico: conserva todo el Unicode ("ñ", "ü", "¿", "€", griego, CJK, emoji) y solo
+  normaliza a NFC, elimina caracteres de control (conserva `\n` y `\t`), colapsa espacios y
+  conserva los párrafos (`\n\n`). Pasar a ASCII queda como opción explícita
+  (`remove_accents=True`). Reingerir un documento cambia el texto guardado de sus chunks.
+- **Seguridad, cambio visible:** los identificadores inválidos en Cypher ahora lanzan
+  `ValueError` antes de tocar la base: `setup_*_index`, `drop_index`, `clean_graph`,
+  `detect_communities` (`write_property`, tipos de relación), `generate_community_summaries`,
+  `local_retriever` (`max_depth` entero entre 1 y 3), el repositorio tabular (nombres de
+  propiedad o etiqueta declarados a mano deben ser ASCII `[A-Za-z_][A-Za-z0-9_]*`, igual que
+  los que produce `sanitize_property`) y `UnPipeline` (nombre de base de datos). Los nombres
+  de proyección GDS, `writeProperty` y los tipos de relación de la proyección van como
+  parámetros. Las regex de validación existentes pasan de `match` a `fullmatch` (rechazan
+  un salto de línea final).
 - `gliner`: el texto se pasa al modelo en ventanas de oraciones completas de hasta 64
   palabras (`window_words`). Antes se pasaba el chunk entero, que GLiNER trunca a su
   `max_len` (384 tokens) y en el que rinde peor; `window_words=0` vuelve al
   comportamiento anterior.
 - `gliner`: la confianza del modelo se guarda en `Entity.quality_score` (la máxima entre
   las menciones del chunk); antes se descartaba.
+- Dependencias del `uv.lock` actualizadas para cerrar avisos de seguridad (de 691 a 3,
+  ignorados con su razón en el CI). Saltos de versión destacados: transformers 5,
+  sentence-transformers 6, huggingface-hub 1, langchain-neo4j 0.11, docling 2.159,
+  unstructured 0.27 (ya no trae nltk), pillow 13, langchain 1.7, cryptography 51.
+  `neo4j` sigue en 5.28 y `graphdatascience` en 1.22. El lock topa `torch<2.16`
+  (`[tool.uv] constraint-dependencies`) porque la transformers que admite gliner aún
+  usa `torch.jit.script`; no afecta a los metadatos publicados.
 
 ### Fixed
 - `import ungraph` ya no carga el `.env` en `os.environ`. Antes buscaba hacia arriba desde
