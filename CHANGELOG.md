@@ -12,7 +12,8 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 
 ## [0.2.2] - 2026-12-28
 
-Hay que reingerir los PDF, HTML y Markdown, y los TXT cuyas tildes se guardaron corruptas.
+Hay que reingerir los PDF, HTML y Markdown, y los TXT cuyas tildes se guardaron corruptas. Antes
+hay que borrarlos del grafo: los pasos están en `docs/guides/sp-migration-0.2.2.md`.
 
 ### Added
 - `ungraph.evaluation.extraction_metrics`: precisión, cobertura y F1 de entidades
@@ -79,6 +80,8 @@ Hay que reingerir los PDF, HTML y Markdown, y los TXT cuyas tildes se guardaron 
   interpolan en Cypher (etiquetas, propiedades, índices, analizadores fulltext, nombres de
   base de datos, profundidades). Se aplica en índices, GDS, patrones de búsqueda, el
   repositorio tabular, `UnPipeline` y el descubrimiento de conocimiento.
+- Guía de migración desde la 0.2.1, probada en CI sobre un grafo creado con esa versión.
+- CI: los tests con Neo4j corren también con el driver `neo4j` 6.
 - CI: job `Dependency audit` (pip-audit sobre `uv.lock`, fuente OSV) y Dependabot semanal
   para `uv` y GitHub Actions.
 - Fábricas inyectables: `create_ingest_document_use_case` y

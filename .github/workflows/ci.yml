@@ -152,8 +152,17 @@ jobs:
           -v -m "unit or not integration" --tb=short
 
   integration-tests:
-    name: Integration & E2E (Neo4j)
+    # El lock fija neo4j 5; quien instala desde PyPI recibe el 6. Se prueban los dos.
+    name: Integration & E2E (Neo4j${{ matrix.suffix }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suffix: ""
+            driver: ""
+          - suffix: ", driver 6"
+            driver: "neo4j>=6,<7"
     env:
       UNGRAPH_NEO4J_URI: bolt://localhost:7687
       UNGRAPH_NEO4J_USER: neo4j
@@ -201,6 +210,19 @@ jobs:
       run: |
         uv sync --frozen --extra dev --extra infer-en
         uv run --frozen --no-sync python -m spacy download en_core_web_sm
+
+    - name: Use the other Neo4j driver
+      if: matrix.driver != ''
+      run: |
+        uv pip install "${{ matrix.driver }}"
+        uv run --frozen --no-sync python -c "import neo4j; print(neo4j.__version__); assert neo4j.__version__.startswith('6.')"
+
+    # La versión publicada, en su propio entorno: crea el grafo que migra el test de migración.
+    - name: Install ungraph 0.2.1 (migration test)
+      run: |
+        uv venv --python 3.12 "$RUNNER_TEMP/legacy"
+        uv pip install --torch-backend cpu --python "$RUNNER_TEMP/legacy/bin/python" "ungraph==0.2.1"
+        echo "UNGRAPH_LEGACY_PYTHON=$RUNNER_TEMP/legacy/bin/python" >> "$GITHUB_ENV"
 
     - name: Wait for Neo4j to be ready
       run: |
