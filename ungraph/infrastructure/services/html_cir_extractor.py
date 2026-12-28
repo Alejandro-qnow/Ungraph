@@ -22,6 +22,17 @@ logger = logging.getLogger(__name__)
 
 _HEADING_TAGS = {f"h{i}" for i in range(1, 7)}
 
+# Etiquetas que fluyen dentro de una frase; cualquier otra separa bloques.
+_INLINE_TAGS = frozenset(
+    "a abbr acronym b bdi bdo big br cite code data del dfn em font i ins kbd label mark "
+    "math output q rp rt ruby s samp small span strike strong sub sup time tt u var wbr img".split()
+)
+# Sin texto de lectura: controles, gráficos e incrustados.
+_SKIP_TAGS = frozenset(
+    "script style noscript template head title button select textarea input datalist svg canvas "
+    "iframe object audio video".split()
+)
+
 
 def _local_tag(el) -> str:
     tag = el.tag
@@ -57,31 +68,33 @@ def _pick_content_root(tree, recipe: ExtractionRecipe):
     for xp in ("//main", "//article", "//*[@role='main']", "//body"):
         found = root.xpath(xp)
         if found:
+            if xp == "//article" and len(found) > 1:
+                continue  # varios artículos: ninguno es, por sí solo, el contenido
             return found[0]
     return root
+
+
+def _drop(el) -> None:
+    """Quita el elemento y conserva el texto que lo sigue (``remove`` lo borraría)."""
+    if el.getparent() is not None:
+        el.drop_tree()
 
 
 def _exclude_elements(root, recipe: ExtractionRecipe) -> None:
     default_xpath = ("//script", "//style", "//noscript", "//template")
     for xp in default_xpath:
         for el in list(root.xpath(xp)):
-            parent = el.getparent()
-            if parent is not None:
-                parent.remove(el)
+            _drop(el)
     for xp in recipe.exclude_xpaths:
         for el in list(root.xpath(xp)):
-            parent = el.getparent()
-            if parent is not None:
-                parent.remove(el)
+            _drop(el)
     for sel in recipe.exclude_css:
         try:
             from cssselect import GenericTranslator
 
             xp = GenericTranslator().css_to_xpath(sel)
             for el in list(root.xpath(xp)):
-                parent = el.getparent()
-                if parent is not None:
-                    parent.remove(el)
+                _drop(el)
         except Exception as e:
             logger.warning("exclude_css omitido (%s): %s", sel, e)
 
@@ -99,109 +112,138 @@ def _xpath_for(el) -> Optional[str]:
         return None
 
 
-def _is_descendant_of_pre(el) -> bool:
-    p = el.getparent()
-    while p is not None:
-        if _local_tag(p) == "pre":
-            return True
-        p = p.getparent()
-    return False
+def _has_block(el) -> bool:
+    """¿Contiene algún elemento que separa bloques?"""
+    return any(
+        isinstance(d.tag, str)
+        and _local_tag(d) not in _INLINE_TAGS
+        and _local_tag(d) not in _SKIP_TAGS
+        for d in el.iterdescendants()
+    )
+
+
+def _inline_text(el) -> str:
+    """Texto del elemento; ``<br>`` es un salto de línea y se omite lo que no se lee."""
+    if not isinstance(el.tag, str) or _local_tag(el) in _SKIP_TAGS:
+        return ""
+    if _local_tag(el) == "br":
+        return "\n"
+    parts = [el.text or ""]
+    for child in el:
+        parts.append(_inline_text(child))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def _table_text(table) -> str:
+    """Una línea por fila, con las celdas separadas por `` | ``."""
+    lines = [_inline_text(c) for c in table.iter("caption")]
+    for row in table.iter("tr"):
+        cells = [" ".join(_inline_text(c).split()) for c in row if isinstance(c.tag, str)]
+        if any(cells):
+            lines.append(" | ".join(cells))
+    return "\n".join(line.strip() for line in lines if line.strip())
+
+
+_TABLE_PARTS = frozenset("caption colgroup col thead tbody tfoot tr td th".split())
+
+
+def _is_data_table(table) -> bool:
+    """Tabla cuyas celdas solo llevan texto; si llevan bloques, se recorre celda a celda."""
+    return all(
+        _local_tag(d) in _TABLE_PARTS or _local_tag(d) in _INLINE_TAGS | _SKIP_TAGS
+        for d in table.iterdescendants()
+        if isinstance(d.tag, str)
+    )
 
 
 def _walk_emit_blocks(root, recipe: ExtractionRecipe) -> List[ContentBlock]:
     """
     Recorre el subárbol y emite bloques con outline_path derivado de headings.
+
+    Todo texto visible sale una vez, esté o no dentro de ``<p>``. La excepción son los enlaces
+    sueltos de ``<nav>``.
     """
     blocks: List[ContentBlock] = []
-    order = 0
     stack: List[Tuple[int, str]] = []
 
-    def outline_titles() -> List[str]:
-        return [t for _, t in stack]
+    def emit(kind: ContentBlockKind, text: str, el, level: Optional[int] = None) -> None:
+        if recipe.strip_empty and not text:
+            return
+        blocks.append(
+            ContentBlock.new(
+                kind,
+                text,
+                len(blocks),
+                level=level,
+                outline_path=[t for _, t in stack],
+                provenance=Provenance(xpath=_xpath_for(el)),
+            )
+        )
 
-    def push_heading(level: int, title: str) -> None:
-        while stack and stack[-1][0] >= level:
-            stack.pop()
-        stack.append((level, title))
-
-    iterator = root.iter()
-
-    for el in iterator:
+    def walk(el, kind: ContentBlockKind, loose: bool) -> None:
         tag = _local_tag(el)
-        if _is_descendant_of_pre(el) and tag != "pre":
-            continue
-        if tag == "p" and el.getparent() is not None and _local_tag(el.getparent()) == "li":
-            continue
         if tag in _HEADING_TAGS:
-            lev = _heading_level(tag)
-            if lev is None:
-                continue
-            lev = max(1, min(recipe.max_heading_depth, lev))
-            title = _normalize_text("".join(el.itertext()))
+            level = max(1, min(recipe.max_heading_depth, _heading_level(tag) or 1))
+            title = _normalize_text(_inline_text(el))
             if recipe.strip_empty and not title:
-                continue
-            push_heading(lev, title)
-            prov = Provenance(xpath=_xpath_for(el))
-            blocks.append(
-                ContentBlock.new(
-                    ContentBlockKind.HEADING,
-                    title,
-                    order,
-                    level=lev,
-                    outline_path=outline_titles(),
-                    provenance=prov,
-                )
-            )
-            order += 1
-            continue
+                return
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            stack.append((level, title))
+            emit(ContentBlockKind.HEADING, title, el, level)
+            return
+        if tag == "pre":
+            emit(ContentBlockKind.CODE, _normalize_text(_inline_text(el)), el)
+            return
+        if tag == "table" and _is_data_table(el):
+            emit(ContentBlockKind.TABLE_SUMMARY, _normalize_text(_table_text(el)), el)
+            return
+        if tag == "li":
+            kind, loose = ContentBlockKind.LIST_ITEM, True
+        elif tag == "p":
+            loose = True
+        elif tag == "nav":
+            loose = False
 
-        if tag == "p":
-            text = _normalize_text("".join(el.itertext()))
-            if recipe.strip_empty and not text:
-                continue
-            prov = Provenance(xpath=_xpath_for(el))
-            blocks.append(
-                ContentBlock.new(
-                    ContentBlockKind.PARAGRAPH,
-                    text,
-                    order,
-                    outline_path=outline_titles(),
-                    provenance=prov,
-                )
-            )
-            order += 1
-        elif tag == "li":
-            text = _normalize_text("".join(el.itertext()))
-            if recipe.strip_empty and not text:
-                continue
-            prov = Provenance(xpath=_xpath_for(el))
-            blocks.append(
-                ContentBlock.new(
-                    ContentBlockKind.LIST_ITEM,
-                    text,
-                    order,
-                    outline_path=outline_titles(),
-                    provenance=prov,
-                )
-            )
-            order += 1
-        elif tag == "pre":
-            text = _normalize_text(el.text_content())
-            if recipe.strip_empty and not text:
-                continue
-            prov = Provenance(xpath=_xpath_for(el))
-            blocks.append(
-                ContentBlock.new(
-                    ContentBlockKind.CODE,
-                    text,
-                    order,
-                    outline_path=outline_titles(),
-                    provenance=prov,
-                )
-            )
-            order += 1
+        run = [el.text or ""]
 
+        def flush() -> None:
+            text = _normalize_text("".join(run))
+            run.clear()
+            if text and loose:
+                emit(kind, text, el)
+
+        for child in el:
+            child_tag = _local_tag(child) if isinstance(child.tag, str) else ""
+            if child_tag and child_tag not in _SKIP_TAGS:
+                if child_tag in _INLINE_TAGS and not _has_block(child):
+                    run.append(_inline_text(child))
+                else:
+                    flush()
+                    walk(child, kind, loose)
+            run.append(child.tail or "")
+        flush()
+
+    walk(root, ContentBlockKind.PARAGRAPH, True)
     return blocks
+
+
+def _parse_html(html_bytes: bytes):
+    """UTF-8 si los bytes lo son; si no, la codificación declarada o windows-1252."""
+    encoding: Optional[str] = "utf-8"
+    try:
+        html_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        declared = re.search(rb"charset\s*=\s*[\"']?\s*([\w.:-]+)", html_bytes[:4096], re.IGNORECASE)
+        encoding = declared.group(1).decode("ascii").lower() if declared else "windows-1252"
+        # Declara UTF-8 pero trae bytes sueltos inválidos: se mantiene UTF-8 y lxml los recupera.
+    try:
+        parser = lxml_html.HTMLParser(encoding=encoding, recover=True)
+    except LookupError:
+        logger.warning("Codificación HTML desconocida (%s); se usa windows-1252", encoding)
+        parser = lxml_html.HTMLParser(encoding="windows-1252", recover=True)
+    return lxml_html.document_fromstring(html_bytes, parser=parser)
 
 
 def extract_web_document(
@@ -215,15 +257,14 @@ def extract_web_document(
     Parsea HTML y produce un WebDocument (CIR).
 
     Args:
-        html_bytes: HTML en bytes (se intenta UTF-8; lxml recupera HTML malformado).
+        html_bytes: HTML en bytes (UTF-8 o la codificación declarada; lxml recupera HTML malformado).
         source_id: Identificador estable (p. ej. ruta canónica o URL).
         recipe: Receta de extracción; None usa valores por defecto.
         title: Título opcional si ya se conoce (si no, se intenta <title>).
         language: Idioma opcional (p. ej. atributo lang del html).
     """
     recipe = recipe or ExtractionRecipe()
-    parser = lxml_html.HTMLParser(encoding="utf-8", recover=True)
-    tree = lxml_html.document_fromstring(html_bytes, parser=parser)
+    tree = _parse_html(html_bytes)
     _exclude_elements(tree, recipe)
     root_el = _pick_content_root(tree, recipe)
 

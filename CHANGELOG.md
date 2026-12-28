@@ -10,6 +10,23 @@ Las notas anteriores a 0.1.6 viven en `CHANGELOG_v0.1.5.md` y en la historia de 
 
 ## [Unreleased]
 
+### Fixed
+- **TXT, tildes corrompidas:** si el primer carácter no ASCII aparecía después de los primeros
+  10 000 bytes, un archivo UTF-8 se leía como windows-1252 ("canciÃ³n"), sin aviso. La
+  codificación se comprueba ahora sobre el archivo entero. Esos archivos hay que reingerirlos.
+- **HTML, contenido perdido:** solo se guardaba el texto de `<p>`, `<li>`, `<pre>` y
+  encabezados. Ahora entran tablas (una línea por fila), citas, definiciones, pies de figura y
+  el texto suelto en `<div>` o `<span>`. Además: ya no se pierde el texto que sigue a un
+  `<script>` ni el de un segundo `<article>`; las listas anidadas no se duplican; `<br>` separa
+  palabras; y se respeta la codificación que declara la página.
+- **Encabezados:** la estrategia `markdown_header` (siempre activa en HTML) quitaba los
+  encabezados del texto de los chunks y no se guardaban en el grafo. Ahora se conservan.
+
+### Security
+- `Text2CypherRetriever`: abre la sesión en modo lectura y rechaza también `LOAD CSV`, `SHOW`,
+  `USE`, `FOREACH`, APOC, `dbms` y todo `CALL` que no sea una subconsulta o una búsqueda en
+  índices. Las palabras dentro de literales ya no bloquean una consulta legítima.
+
 ## [0.3.0rc1] - 2026-12-28
 
 Candidata para TestPyPI: lo que sigue saldrá como 0.3.0 cuando termine la revisión.

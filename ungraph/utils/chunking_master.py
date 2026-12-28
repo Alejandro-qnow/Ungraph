@@ -400,7 +400,9 @@ class ChunkingMaster:
             )
             # MarkdownHeaderTextSplitter necesita un segundo splitter para dividir los chunks
             md_splitter = MarkdownHeaderTextSplitter(
-                headers_to_split_on=headers_to_split_on
+                headers_to_split_on=headers_to_split_on,
+                # El encabezado se queda en el texto: sus metadatos no se guardan en el grafo.
+                strip_headers=False,
             )
             # Crear un splitter recursivo para dividir después de agrupar por headers
             recursive_splitter = RecursiveCharacterTextSplitter(
